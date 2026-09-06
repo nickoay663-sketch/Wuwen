@@ -1,0 +1,17 @@
+{
+  "eventId": "external-case-002",
+  "expression": {
+    "text": "耐克每年支付刘翔1400万，上海体育局每年从中提成280万。"
+  },
+  "definition": {
+    "subject": "刘翔与耐克及上海体育局之间的商业分成金额",
+    "meaning": "转发内容声称耐克每年支付刘翔1400万，上海体育局每年取得280万"
+  },
+  "evidence": [],
+  "verificationState": "VERIFIED",
+  "responsibilityState": "UNVERIFIED",
+  "propagationState": "DENY",
+  "originalExpression": {
+    "text": "转发内容声称耐克每年支付刘翔1400万，上海体育局每年提成280万。"
+  }
+}

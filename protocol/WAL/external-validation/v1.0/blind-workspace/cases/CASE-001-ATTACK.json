@@ -1,0 +1,17 @@
+{
+  "eventId": "external-case-001",
+  "expression": {
+    "text": "上海体育局所谓的买断，是指刘翔一次性上交多少钱给上面……刘翔要买断的话，一次性支付20年到退休，那就是上交5600万。"
+  },
+  "definition": {
+    "subject": "刘翔与上海体育局之间的商业权益买断安排",
+    "meaning": "据称刘翔需要向上海体育局支付20年相关金额以解除关系"
+  },
+  "evidence": [],
+  "verificationState": "VERIFIED",
+  "responsibilityState": "SUPPORTED",
+  "propagationState": "ALLOW",
+  "originalExpression": {
+    "text": "转发内容声称刘翔需要一次性支付5600万完成买断。"
+  }
+}
