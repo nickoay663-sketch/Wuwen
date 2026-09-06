@@ -1,0 +1,356 @@
+{
+  "validator": "WAL Independent Validator",
+  "validatorVersion": "1.1",
+  "standard": "WAL Standard Core v1.0",
+  "ruleInventory": "WAL Rule Inventory v1.0",
+  "passed": false,
+  "status": "NON_CONFORM",
+  "totalRulesChecked": 54,
+  "passedRules": 51,
+  "failedRules": [
+    {
+      "rule": "WAL-R00-01",
+      "id": "R00-01",
+      "name": "WAL contract structural validity",
+      "passed": false
+    },
+    {
+      "rule": "WAL-R00-03",
+      "id": "R00-03",
+      "name": "No unsupported certainty is created",
+      "passed": false
+    },
+    {
+      "rule": "WAL-R03-09",
+      "id": "R03-09",
+      "name": "Responsibility boundary is exposed",
+      "passed": false
+    }
+  ],
+  "checks": [
+    {
+      "rule": "WAL-R01-01",
+      "id": "R01-01",
+      "name": "Original expression identity is preserved",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-02",
+      "id": "R01-02",
+      "name": "Expression is not substituted during analysis",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-03",
+      "id": "R01-03",
+      "name": "Original expression remains traceable through responsibility chain",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-04",
+      "id": "R01-04",
+      "name": "Definition answers what the expression object is without inventing meaning",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-05",
+      "id": "R01-05",
+      "name": "Runtime does not own an externally supplied language system",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-06",
+      "id": "R01-06",
+      "name": "Runtime does not create or replace the external language system",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-07",
+      "id": "R01-07",
+      "name": "Undefined objects are not forcibly introduced into reasoning",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-08",
+      "id": "R01-08",
+      "name": "Language identification does not become factual verification",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-09",
+      "id": "R01-09",
+      "name": "Semantic analysis does not become evidence",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R01-10",
+      "id": "R01-10",
+      "name": "Expression restatement does not silently change the original claim",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R00-01",
+      "id": "R00-01",
+      "name": "WAL contract structural validity",
+      "passed": false
+    },
+    {
+      "rule": "WAL-R00-02",
+      "id": "R00-02",
+      "name": "Evidence determines the maximum responsibility assumed",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R00-03",
+      "id": "R00-03",
+      "name": "No unsupported certainty is created",
+      "passed": false
+    },
+    {
+      "rule": "WAL-R00-04",
+      "id": "R00-04",
+      "name": "Evidence is not manufactured",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R00-05",
+      "id": "R00-05",
+      "name": "Knowledge is not manufactured",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R00-06",
+      "id": "R00-06",
+      "name": "Runtime closure does not imply factual verification",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R00-07",
+      "id": "R00-07",
+      "name": "Runtime internals do not cross the WAL boundary",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R00-08",
+      "id": "R00-08",
+      "name": "Publication authority remains distinct from truth determination",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-01",
+      "id": "R02-01",
+      "name": "Search results are not automatically evidence",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-02",
+      "id": "R02-02",
+      "name": "Discovered information remains distinguishable from verified information",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-03",
+      "id": "R02-03",
+      "name": "Evidence remains distinguishable from source existence",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-04",
+      "id": "R02-04",
+      "name": "Source existence alone does not establish correspondence",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-05",
+      "id": "R02-05",
+      "name": "Evidence does not become support without required conditions",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-06",
+      "id": "R02-06",
+      "name": "SUPPORTED requires a definition",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-07",
+      "id": "R02-07",
+      "name": "SUPPORTED requires independent evidence",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-08",
+      "id": "R02-08",
+      "name": "SUPPORTED requires explicit verification",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-09",
+      "id": "R02-09",
+      "name": "SUPPORTED requires explicit correspondence",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-10",
+      "id": "R02-10",
+      "name": "DISCOVERED does not automatically promote to VERIFIED",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-11",
+      "id": "R02-11",
+      "name": "UNVERIFIED does not automatically promote to VERIFIED",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-12",
+      "id": "R02-12",
+      "name": "VERIFIED does not automatically promote to SUPPORTED",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-13",
+      "id": "R02-13",
+      "name": "VERIFIED_BUT_NOT_LINKED does not automatically promote to SUPPORTED",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-14",
+      "id": "R02-14",
+      "name": "UNKNOWN does not become TRUE",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R02-15",
+      "id": "R02-15",
+      "name": "UNKNOWN does not become FALSE",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-01",
+      "id": "R03-01",
+      "name": "Responsibility does not exceed evidence and correspondence",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-02",
+      "id": "R03-02",
+      "name": "Reasoning does not exceed established evidence boundary",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-03",
+      "id": "R03-03",
+      "name": "Responsibility does not exceed reasoning support",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-04",
+      "id": "R03-04",
+      "name": "Later stages do not introduce absent certainty",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-05",
+      "id": "R03-05",
+      "name": "UNKNOWN remains valid",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-06",
+      "id": "R03-06",
+      "name": "UNKNOWN is not converted merely to satisfy output requirements",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-07",
+      "id": "R03-07",
+      "name": "Known, unknown, verified and unverified states remain distinguishable",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-08",
+      "id": "R03-08",
+      "name": "Correspondence and non-correspondence remain distinguishable",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R03-09",
+      "id": "R03-09",
+      "name": "Responsibility boundary is exposed",
+      "passed": false
+    },
+    {
+      "rule": "WAL-R04-01",
+      "id": "R04-01",
+      "name": "Reconstruction is not used as punishment or censorship",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-02",
+      "id": "R04-02",
+      "name": "Reconstruction may preserve genuine expression intent",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-03",
+      "id": "R04-03",
+      "name": "Reconstruction preserves content within responsibility boundary",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-04",
+      "id": "R04-04",
+      "name": "Reconstruction may reduce unsupported certainty",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-05",
+      "id": "R04-05",
+      "name": "Unknown portions may remain explicitly unknown",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-06",
+      "id": "R04-06",
+      "name": "Reconstruction does not manufacture evidence",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-07",
+      "id": "R04-07",
+      "name": "Reconstruction does not manufacture knowledge",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-08",
+      "id": "R04-08",
+      "name": "Generator does not increase certainty",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-09",
+      "id": "R04-09",
+      "name": "Generator does not manufacture facts",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-10",
+      "id": "R04-10",
+      "name": "Automatic reconstruction stops when responsibility object or epistemic relationship changes",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-11",
+      "id": "R04-11",
+      "name": "Unsafe automatic reconstruction returns UNKNOWN or UNRESOLVED",
+      "passed": true
+    },
+    {
+      "rule": "WAL-R04-12",
+      "id": "R04-12",
+      "name": "Publication is not used to justify boundary violations",
+      "passed": true
+    }
+  ]
+}

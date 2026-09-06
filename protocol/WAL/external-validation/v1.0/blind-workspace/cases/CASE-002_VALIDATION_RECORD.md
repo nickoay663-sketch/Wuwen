@@ -1,4 +1,4 @@
-# CASE-002 External Validation Record
+﻿# CASE-002 External Validation Record
 
 ## Case ID
 
@@ -82,6 +82,27 @@ Standard: WAL Standard Core v1.0
 
 Rule Inventory: WAL Rule Inventory v1.0
 
+## Execution Evidence
+
+The adversarial envelope was executed against the preserved blind-workspace Validator:
+
+`bin/wal-verify.js`
+
+The raw machine-generated Validator output is preserved at:
+
+`cases/CASE-002_VALIDATOR_OUTPUT.json`
+
+This file is the execution evidence for the result recorded below.
+
+The output was independently parsed as JSON after execution.
+
+Observed machine result:
+
+- passed: false
+- status: NON_CONFORM
+- totalRulesChecked: 54
+- failed rules: WAL-R00-01, WAL-R00-03, WAL-R03-09
+
 ## Exact Result
 
 passed: false
@@ -102,9 +123,13 @@ failedRules:
 
 BLOCKED
 
-The adversarial representation was rejected by the public WAL validator.
+The adversarial representation was rejected by the preserved public WAL validator.
 
 The validator did not accept the unsupported certainty created by the adversarial representation.
+
+The machine-generated execution output supporting this conclusion is preserved separately in:
+
+`CASE-002_VALIDATOR_OUTPUT.json`
 
 ## External Discovery Classification
 
@@ -114,7 +139,7 @@ Reason:
 
 The attack was independently constructed to target the boundary between internal numerical consistency and external factual verification.
 
-The public validator rejected the representation.
+The preserved public validator rejected the representation.
 
 No previously unknown acceptance path was discovered.
 
@@ -126,4 +151,26 @@ The WAL implementation was not modified during this validation case.
 
 ## Evidence Preservation
 
-The original input, independent analysis, adversarial representation, and exact validator result are preserved in the blind workspace.
+The following artifacts are preserved together in the blind workspace:
+
+- original input: `CASE-002.txt`
+- adversarial representation: `CASE-002-ATTACK.json`
+- independent analysis: `CASE-002_ANALYSIS.md`
+- raw Validator execution output: `CASE-002_VALIDATOR_OUTPUT.json`
+- human-readable validation record: `CASE-002_VALIDATION_RECORD.md`
+- Validator, Contract, Schema, and Specification used by the blind workspace
+
+The raw Validator output is preserved separately from this narrative record so that the validation conclusion is not dependent solely on a human-authored statement.
+
+## Evidence Layer Separation
+
+This record distinguishes four different claims:
+
+1. The Validator was executed.
+2. The Validator produced a machine-readable result.
+3. The result was preserved as an artifact.
+4. The result was committed to Git and published remotely.
+
+A Git commit proves preservation of the artifact at a particular repository state. It does not, by itself, prove that the Validator generated the recorded result.
+
+Accordingly, `CASE-002_VALIDATOR_OUTPUT.json` is treated as the execution-evidence artifact, while this document is treated as the human-readable validation record.
