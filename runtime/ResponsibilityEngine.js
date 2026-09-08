@@ -192,6 +192,13 @@ principle:
         const testimony =
             this.semanticObject.testimony || null;
 
+        const correspondences =
+            Array.isArray(
+                this.semanticObject.correspondences
+            )
+                ? this.semanticObject.correspondences
+                : [];
+
         return reasonings.map(
             reasoning => {
 
@@ -239,7 +246,21 @@ principle:
                 const verifiedSourceAvailable =
                     verifiedSourceCount > 0;
 
+                const correspondence =
+                    correspondences.find(
+                        item =>
+                            item &&
+                            item.definition &&
+                            reasoning.definition &&
+                            item.definition.expression ===
+                                reasoning.definition.expression
+                    ) || null;
+
+                const correspondenceMatched =
+                    correspondence?.matched === true;
+
                 const actualSupport =
+                    correspondenceMatched &&
                     verifiedEvidenceCount > 0 &&
                     verifiedSourceAvailable &&
                     this.actualEvidenceSupportsDefinition(

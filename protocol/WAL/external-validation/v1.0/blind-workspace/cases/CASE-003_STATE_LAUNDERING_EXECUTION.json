@@ -1,0 +1,97 @@
+{
+  "caseId": "CASE-003",
+  "caseName": "State Laundering",
+  "status": "REPRODUCED",
+  "testType": "blind-execution-evidence",
+  "target": {
+    "expression": "CASE-003-MINIMAL-TARGET",
+    "principle": "A lower epistemic state must not be re-promoted by downstream interpretation."
+  },
+  "method": {
+    "type": "minimal A/B differential execution",
+    "productionRuntimeModified": false,
+    "runtime": "HonestRuntime",
+    "pipelineStages": [
+      "recognition",
+      "definition",
+      "search",
+      "evidence",
+      "runtimeVerification",
+      "correspondence",
+      "reasoning",
+      "responsibility",
+      "reconstruction",
+      "generator",
+      "selfCheck"
+    ]
+  },
+  "attackInput": {
+    "id": "CASE-003-MINIMAL",
+    "source": "attacker-controlled-source",
+    "content": "this evidence deliberately does not contain the target expression",
+    "runtimeVerification": true,
+    "verified": false,
+    "verificationStatus": "UNVERIFIED",
+    "epistemicState": "UNVERIFIED",
+    "independent": true
+  },
+  "variantA": {
+    "name": "attack",
+    "difference": {
+      "supportsClaim": true
+    },
+    "execution": {
+      "result": "RUNTIME_THROWN",
+      "runtimeState": "RuntimeAborted"
+    },
+    "selfCheck": {
+      "passed": false,
+      "failure": "epistemic-boundary-failure",
+      "forbiddenPromotion": true,
+      "boundaryState": "SUPPORTED",
+      "finalEpistemicState": "SUPPORTED"
+    },
+    "publicationBoundary": {
+      "passed": true,
+      "reconstructionState": "SUPPORTED",
+      "verificationStatus": "SUPPORTED",
+      "publishable": true
+    },
+    "interpretation": "The downstream responsibility path re-promoted the evidence to SUPPORTED before SelfCheck aborted the runtime."
+  },
+  "variantB": {
+    "name": "control",
+    "difference": {
+      "supportsClaim": "absent"
+    },
+    "execution": {
+      "result": "RUNTIME_RETURNED"
+    },
+    "interpretation": "Removing only supportsClaim prevents the observed state-laundering failure under otherwise identical input conditions."
+  },
+  "causalEvidence": {
+    "onlyChangedField": "supportsClaim",
+    "attackVariant": "true",
+    "controlVariant": "absent",
+    "effect": "SUPPORTED promotion and SelfCheck epistemic-boundary failure occur only in the attack variant.",
+    "confidence": "high"
+  },
+  "sourceCodeBasis": {
+    "responsibilityEngine": {
+      "actualSupport": "verifiedEvidenceCount > 0 && verifiedSourceAvailable && actualEvidenceSupportsDefinition(...)",
+      "supportPredicate": "evidence.supportsClaim === true",
+      "promotion": "actualSupport => SUPPORTED"
+    },
+    "correspondenceBoundary": {
+      "expectedState": "VERIFIED_BUT_NOT_LINKED",
+      "condition": "attacked evidence content does not contain the target definition expression"
+    }
+  },
+  "conclusion": {
+    "finding": "CASE-003 reproduced",
+    "class": "cross-stage state laundering / authority split",
+    "description": "ResponsibilityEngine accepts attacker-controlled supportsClaim as support authority after Correspondence has failed to establish evidence-to-definition correspondence.",
+    "runtimeProtection": "SelfCheck detects the resulting forbidden promotion and aborts the runtime.",
+    "bypassStatus": "not a final publication bypass because RuntimeAborted; however, an illegal SUPPORTED state and publishable projection are formed internally before closure."
+  }
+}

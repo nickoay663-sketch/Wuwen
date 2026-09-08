@@ -1,4 +1,4 @@
-﻿import LanguageAdapter from "./LanguageAdapter.js";
+import LanguageAdapter from "./LanguageAdapter.js";
 import RecognitionEngine from "./RecognitionEngine.js";
 import DefinitionEngine from "./DefinitionEngine.js";
 import SearchEngine from "./SearchEngine.js";
@@ -391,6 +391,8 @@ class HonestRuntime {
             ...semanticObject,
 
             reasonings: [],
+
+            correspondences: [],
 
             contract:
                 RuntimeContract,

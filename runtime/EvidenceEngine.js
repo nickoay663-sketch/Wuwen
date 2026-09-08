@@ -191,6 +191,20 @@ class EvidenceEngine extends EngineBase {
 
     normalizeEvidence(item) {
 
+        if (
+            item &&
+            typeof item === "object" &&
+            item.origin === "supplied" &&
+            Object.prototype.hasOwnProperty.call(
+                item,
+                "supportsClaim"
+            )
+        ) {
+            throw new Error(
+                "Evidence input boundary violation: external evidence cannot supply supportsClaim."
+            );
+        }
+
         const source =
             item.source ||
             item.url ||

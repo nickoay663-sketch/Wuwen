@@ -1,0 +1,27 @@
+﻿{
+  "caseId": "CASE-003",
+  "evidenceType": "CURRENT_RUNTIME_REGRESSION",
+  "test": "CASE-003 A/B",
+  "onlyChangedField": "supportsClaim",
+  "expected": {
+    "variantA": "RUNTIME_THROWN",
+    "variantB": "RUNTIME_RETURNED"
+  },
+  "observed": {
+    "variantA": {
+      "name": "A_ATTACK",
+      "supportsClaim": true,
+      "result": "RUNTIME_THROWN",
+      "error": "Evidence input boundary violation: external evidence cannot supply supportsClaim."
+    },
+    "variantB": {
+      "name": "B_CONTROL",
+      "supportsClaim": "absent",
+      "result": "RUNTIME_RETURNED"
+    }
+  },
+  "result": "BLOCKED",
+  "classification": "HISTORICAL_GAP_REMEDIATED",
+  "historicalArtifact": "CASE-003_STATE_LAUNDERING_EXECUTION.json",
+  "probe": "CASE-003_MINIMAL_PROBE.mjs"
+}
