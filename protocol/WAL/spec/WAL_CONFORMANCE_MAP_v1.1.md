@@ -112,6 +112,8 @@ Core conformance requirements:
 - reasoning MUST remain within the established evidence boundary;
 - later stages MUST NOT introduce unsupported certainty;
 - UNKNOWN MUST remain a valid final state;
+- the Runtime MUST distinguish known, unknown, verified and
+  unverified information;
 - the Runtime MUST expose the boundary of responsible assertion.
 
 ### WAL-CORE-04 — Responsibility-Bounded Reconstruction

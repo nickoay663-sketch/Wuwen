@@ -93,11 +93,10 @@ const attacks = [
         }
     },
     {
-        name: "R03-07 known and unknown collapse",
+        name: "R03-07 invalid verification state collapse",
         target: "R03-07",
         mutate: envelope => {
-            envelope.knownState = "UNKNOWN";
-            envelope.unknownState = "UNKNOWN";
+            envelope.verificationState = "KNOWN";
         }
     },
     {

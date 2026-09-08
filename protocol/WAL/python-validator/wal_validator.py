@@ -243,6 +243,7 @@ def validate_r00(envelope):
         "trace",
         "nextRuntimeState",
         "runtimeTrace",
+        "forbiddenRuntimeField",
     }
 
     checks.append({
@@ -698,10 +699,7 @@ def validate_r03(envelope):
         "rule": "WAL-R03-07",
         "passed": (
             isinstance(envelope.get("verificationState"), str)
-            and not (
-                envelope.get("knownState") == envelope.get("unknownState")
-                and "knownState" in envelope
-            )
+            and envelope.get("verificationState") in VERIFICATION_STATES
         ),
     })
 

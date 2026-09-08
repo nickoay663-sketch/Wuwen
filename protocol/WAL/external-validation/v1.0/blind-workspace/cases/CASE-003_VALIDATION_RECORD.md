@@ -371,3 +371,20 @@ Current attack:
 Current Responsibility result:
 
 `NOT_SUPPORTED / VERIFIED_BUT_NOT_LINKED`
+
+## Python scenario_harness.py 审计（11→46场景扩写）
+- 新增：35个场景，覆盖R02全部15条、R03全部9条、R04全部12条规则
+- 删除：仅3行，为R03-07场景的字段重命名（knownState/unknownState → verificationState），语义修正，非破坏性
+- 抽查1（WAL-R02-15）：攻击输入构造（verificationState=UNKNOWN + epistemicState=FALSE）与规则定义直接对应，触发规则精确（仅1条），PASS
+- 抽查2（"supported state without supported basis"类场景）：R02-05至R02-09均有独立/半独立场景覆盖，非单一大杂烩场景兜底，PASS
+- 已知次要缺口：R02-05没有完全独立（不搭配其他规则）的单一场景，若R02-05本身逻辑受损，5个相关场景会同时失败，无法单独定位——记录为待办，不阻塞当前结论
+- 结论：本次扩写内容可信，未发现覆盖薄弱或虚假通过的场景
+
+## Conformance Map v1.1 — R03-07 Semantic Traceability Repair
+- CORE-03 normative range explicitly declares WAL-R03-01 through WAL-R03-09
+- R03-07 semantic requirement was previously implicit at range level
+- Added explicit CORE-03 conformance requirement:
+  "the Runtime MUST distinguish known, unknown, verified and unverified information;"
+- Git diff confirms only the intended two-line semantic addition
+- git diff --check: PASS
+- Conclusion: R03-07 semantic requirement is now explicitly represented in the Conformance Map v1.1
