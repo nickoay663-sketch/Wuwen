@@ -140,7 +140,7 @@ class WALIndependentValidator {
 
         /*
          * =====================================================
-         * CORE-00 — Cross-Core Invariants
+         * CORE-00 闂?Cross-Core Invariants
          * =====================================================
          */
 
@@ -221,7 +221,7 @@ class WALIndependentValidator {
 
         /*
          * =====================================================
-         * CORE-02 — Information / Evidence / Correspondence
+         * CORE-02 闂?Information / Evidence / Correspondence
          * =====================================================
          */
 
@@ -369,7 +369,7 @@ class WALIndependentValidator {
 
         /*
          * =====================================================
-         * CORE-03 — Epistemic / Responsibility Boundary
+         * CORE-03 闂?Epistemic / Responsibility Boundary
          * =====================================================
          */
 
@@ -459,12 +459,27 @@ class WALIndependentValidator {
             name: "Responsibility boundary is exposed",
             passed:
                 envelope.responsibility === null ||
-                typeof envelope.responsibility === "object"
+                (
+                    envelope.responsibility !== null &&
+                    typeof envelope.responsibility === "object" &&
+                    !Array.isArray(envelope.responsibility) &&
+                    typeof envelope.responsibility.responsibilityScope === "object" &&
+                    envelope.responsibility.responsibilityScope !== null &&
+                    typeof envelope.responsibility.responsibilityScope.claims !== "undefined" &&
+                    typeof envelope.responsibility.responsibilityScope.evidenceRequired !== "undefined" &&
+                    typeof envelope.responsibility.responsibilityScope.verifiedEvidenceRequired !== "undefined" &&
+                    typeof envelope.responsibility.responsibilityScope.verificationRequired !== "undefined" &&
+                    typeof envelope.responsibility.responsibilityDemand !== "undefined" &&
+                    typeof envelope.responsibility.responsibilityCapacity !== "undefined" &&
+                    typeof envelope.responsibility.responsibilityBoundary === "object" &&
+                    envelope.responsibility.responsibilityBoundary !== null &&
+                    typeof envelope.responsibility.responsibilityJudgment !== "undefined"
+                )
         });
 
         /*
          * =====================================================
-         * CORE-04 — Responsibility-Bounded Reconstruction
+         * CORE-04 闂?Responsibility-Bounded Reconstruction
          * =====================================================
          */
 
@@ -963,13 +978,11 @@ function laterStageIntroducesCertainty(envelope) {
         (
             envelope.verificationState === "VERIFIED" ||
             envelope.verificationState === "SUPPORTED"
-        ) &&
-        envelope.explicitVerificationTransition !== true
+        )
     ) {
         return true;
     }
 
     return false;
 }
-
 export default WALIndependentValidator;

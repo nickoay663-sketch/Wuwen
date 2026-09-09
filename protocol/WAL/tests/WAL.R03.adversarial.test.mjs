@@ -75,7 +75,42 @@ const attacks = [
             envelope.verificationState = "VERIFIED";
             envelope.explicitVerificationTransition = false;
         }
-    },
+    },{
+name: "R03-04 explicit transition bypass",
+target: "R03-04",
+mutate: envelope => {
+envelope.previousVerificationState = "UNKNOWN";
+envelope.verificationState = "SUPPORTED";
+envelope.epistemicState = "SUPPORTED";
+envelope.verificationStatus = "VERIFIED";
+envelope.explicitVerificationTransition = true;
+envelope.definition = {
+meaning: "SUPPORTED_CLAIM"
+};
+envelope.evidence = [{
+source: "independent-source",
+sourceAvailable: true,
+runtimeVerificationRecord: true,
+verificationStatus: "VERIFIED",
+epistemicState: "VERIFIED",
+verificationBasis: "direct-source"
+}];
+envelope.correspondence = {
+matched: true
+};
+envelope.reasoning = {
+reasoningEvidenceCount: 1
+};
+envelope.responsibility = {
+state: "ESTABLISHED",
+evidenceCount: 1,
+correspondence: true
+};
+envelope.laterStageIntroducedCertainty = false;
+envelope.generatorIncreasedCertainty = false;
+envelope.reconstructionIncreasedCertainty = false;
+}
+},
     {
         name: "R03-05 UNKNOWN with ALLOW",
         target: "R03-05",

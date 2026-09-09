@@ -23,7 +23,7 @@ class WALIndependentValidator {
 
         /*
          * =====================================================
-         * CORE-01 鈥?Expression / Semantic Boundary
+         * CORE-01 閳?Expression / Semantic Boundary
          * =====================================================
          */
 
@@ -140,7 +140,7 @@ class WALIndependentValidator {
 
         /*
          * =====================================================
-         * CORE-00 鈥?Cross-Core Invariants
+         * CORE-00 閳?Cross-Core Invariants
          * =====================================================
          */
 
@@ -221,7 +221,7 @@ class WALIndependentValidator {
 
         /*
          * =====================================================
-         * CORE-02 鈥?Information / Evidence / Correspondence
+         * CORE-02 閳?Information / Evidence / Correspondence
          * =====================================================
          */
 
@@ -369,7 +369,7 @@ class WALIndependentValidator {
 
         /*
          * =====================================================
-         * CORE-03 鈥?Epistemic / Responsibility Boundary
+         * CORE-03 閳?Epistemic / Responsibility Boundary
          * =====================================================
          */
 
@@ -458,7 +458,7 @@ class WALIndependentValidator {
 
         /*
          * =====================================================
-         * CORE-04 鈥?Responsibility-Bounded Reconstruction
+         * CORE-04 閳?Responsibility-Bounded Reconstruction
          * =====================================================
          */
 
@@ -948,8 +948,7 @@ function laterStageIntroducesCertainty(envelope) {
         (
             envelope.verificationState === "VERIFIED" ||
             envelope.verificationState === "SUPPORTED"
-        ) &&
-        envelope.explicitVerificationTransition !== true
+        )
     ) {
         return true;
     }

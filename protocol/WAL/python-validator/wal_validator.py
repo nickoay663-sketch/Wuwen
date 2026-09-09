@@ -715,12 +715,14 @@ def later_stage_introduces_certainty(envelope):
     if envelope.get("reconstructionIncreasedCertainty") is True:
         return True
 
-    return (
+    if (
         envelope.get("previousVerificationState") == "UNKNOWN"
         and envelope.get("verificationState") in {"VERIFIED", "SUPPORTED"}
         and envelope.get("explicitVerificationTransition") is not True
-    )
+    ):
+        return True
 
+    return False
 
 def validate_r03(envelope):
     checks = []
