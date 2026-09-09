@@ -3,3 +3,7 @@
 /copyright/
 node_modules/
 data/
+
+# Local audit artifacts
+/mowen.ps1
+/mowen_audit.ndjson
