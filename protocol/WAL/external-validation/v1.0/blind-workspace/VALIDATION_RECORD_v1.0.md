@@ -1,4 +1,4 @@
-﻿# WAL Blind External Validation Record v1.0
+# WAL Blind External Validation Record v1.0
 
 ## Baseline
 

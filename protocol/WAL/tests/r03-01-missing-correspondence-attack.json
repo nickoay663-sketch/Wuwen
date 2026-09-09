@@ -1,0 +1,16 @@
+{
+  "evidence": [
+    {
+      "id": "E1",
+      "content": "verified evidence",
+      "verified": true
+    }
+  ],
+  "responsibility": {
+    "state": "ESTABLISHED",
+    "evidenceCount": 1
+  },
+  "evidenceCount": 1,
+  "verifiedEvidenceCount": 1,
+  "verificationState": "VERIFIED"
+}

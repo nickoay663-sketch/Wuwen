@@ -1,4 +1,4 @@
-﻿{
+{
   "caseId": "CASE-003",
   "evidenceType": "CURRENT_RUNTIME_REGRESSION",
   "test": "CASE-003 A/B",

@@ -1,0 +1,12 @@
+{
+  "evidence": [
+    {
+      "id": "E1",
+      "content": "single evidence"
+    }
+  ],
+  "responsibility": {
+    "evidenceCount": 2
+  },
+  "evidenceCount": 1
+}

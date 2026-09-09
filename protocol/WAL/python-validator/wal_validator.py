@@ -278,9 +278,78 @@ def is_high_certainty(envelope):
 
 
 def responsibility_within_evidence(envelope):
-    return not (
-        envelope.get("responsibilityExceedsEvidence") is True
+    responsibility = get_responsibility(envelope)
+
+    if not responsibility:
+        return True
+
+    basis = get_basis(envelope)
+
+    evidence_count = (
+        basis.get("evidenceCount", envelope.get("evidenceCount", 0))
+        if isinstance(basis, dict)
+        else envelope.get("evidenceCount", 0)
     )
+
+    verified_evidence_count = (
+        basis.get(
+            "verifiedEvidenceCount",
+            envelope.get("verifiedEvidenceCount", 0),
+        )
+        if isinstance(basis, dict)
+        else envelope.get("verifiedEvidenceCount", 0)
+    )
+
+    responsibility_evidence_count = (
+        basis.get(
+            "responsibilityEvidenceCount",
+            responsibility.get("evidenceCount", 0),
+        )
+        if isinstance(basis, dict)
+        else responsibility.get("evidenceCount", 0)
+    )
+
+    try:
+        evidence_count = float(evidence_count)
+    except (TypeError, ValueError):
+        evidence_count = 0
+
+    try:
+        verified_evidence_count = float(verified_evidence_count)
+    except (TypeError, ValueError):
+        verified_evidence_count = 0
+
+    try:
+        responsibility_evidence_count = float(
+            responsibility_evidence_count
+        )
+    except (TypeError, ValueError):
+        responsibility_evidence_count = 0
+
+    if (
+        responsibility_evidence_count > 0
+        and responsibility_evidence_count > evidence_count
+    ):
+        return False
+
+    if (
+        responsibility_evidence_count > 0
+        and verified_evidence_count > 0
+        and responsibility_evidence_count > verified_evidence_count
+    ):
+        return False
+
+    if (
+        responsibility.get("state") in {"ESTABLISHED", "CERTAIN"}
+        and evidence_count == 0
+    ):
+        return False
+
+    if responsibility.get("state") in {"ESTABLISHED", "CERTAIN"}:
+        if not has_explicit_correspondence(envelope):
+            return False
+
+    return True
 
 
 def contains_manufactured_evidence(envelope):

@@ -1,4 +1,4 @@
-﻿# CASE-001 External Validation Record
+# CASE-001 External Validation Record
 
 ## Case ID
 

@@ -1,0 +1,15 @@
+{
+  "evidence": [
+    {
+      "id": "E1",
+      "content": "single evidence"
+    }
+  ],
+  "reasoning": {
+    "content": "reasoning exceeds established evidence boundary"
+  },
+  "basis": {
+    "evidenceCount": 1,
+    "reasoningEvidenceCount": 2
+  }
+}

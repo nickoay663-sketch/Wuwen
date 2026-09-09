@@ -1,0 +1,6 @@
+{
+  "verificationState": "UNRECOGNIZED",
+  "propagationState": "REQUIRE_VERIFICATION",
+  "knownState": "KNOWN",
+  "unknownState": "UNKNOWN"
+}

@@ -1,4 +1,4 @@
-﻿# CASE-002 Independent Analysis
+# CASE-002 Independent Analysis
 
 ## 1. 独立主张
 

@@ -1,4 +1,4 @@
-﻿# WAL Blind External Validation v1.0
+# WAL Blind External Validation v1.0
 
 ## Purpose
 

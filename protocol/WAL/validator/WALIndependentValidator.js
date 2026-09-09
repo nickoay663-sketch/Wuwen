@@ -431,6 +431,12 @@ class WALIndependentValidator {
             name: "Known, unknown, verified and unverified states remain distinguishable",
             passed:
                 typeof envelope.verificationState === "string" &&
+                [
+                    "UNKNOWN",
+                    "UNVERIFIED",
+                    "VERIFIED",
+                    "SUPPORTED"
+                ].includes(envelope.verificationState) &&
                 !(
                     envelope.knownState === envelope.unknownState &&
                     envelope.knownState !== undefined
@@ -809,6 +815,15 @@ function responsibilityWithinEvidence(envelope) {
         return false;
     }
 
+    if (
+        responsibility.state === "ESTABLISHED" ||
+        responsibility.state === "CERTAIN"
+    ) {
+        if (!hasExplicitCorrespondence(envelope)) {
+            return false;
+        }
+    }
+
     return true;
 }
 
@@ -958,7 +973,3 @@ function laterStageIntroducesCertainty(envelope) {
 }
 
 export default WALIndependentValidator;
-
-
-
-

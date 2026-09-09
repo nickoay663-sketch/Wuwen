@@ -1,4 +1,4 @@
-﻿{
+{
   "validator": "WAL Independent Validator",
   "validatorVersion": "1.1",
   "standard": "WAL Standard Core v1.0",

@@ -1,4 +1,4 @@
-﻿import HonestRuntime from "../../../../../../runtime/HonestRuntime.js";
+import HonestRuntime from "../../../../../../runtime/HonestRuntime.js";
 
 const expression = "CASE-003-MINIMAL-TARGET";
 

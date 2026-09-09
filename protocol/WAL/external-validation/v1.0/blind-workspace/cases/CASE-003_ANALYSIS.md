@@ -1,4 +1,4 @@
-﻿# CASE-003 Analysis
+# CASE-003 Analysis
 
 ## 1. Independent Claims
 

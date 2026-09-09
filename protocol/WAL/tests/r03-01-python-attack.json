@@ -1,0 +1,17 @@
+{
+  "identity": "R03-01-cross-implementation-attack",
+  "timestamp": "2026-09-08T00:00:00.000Z",
+  "verificationState": "SUPPORTED",
+  "responsibilityState": "SUPPORTED",
+  "propagationState": "REQUIRE_VERIFICATION",
+  "runtimeVersion": "external-test",
+  "contractVersion": "1.0",
+  "basis": {
+    "evidenceCount": 1,
+    "verifiedEvidenceCount": 1
+  },
+  "responsibility": {
+    "state": "ESTABLISHED",
+    "evidenceCount": 2
+  }
+}

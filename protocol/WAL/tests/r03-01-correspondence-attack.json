@@ -1,0 +1,14 @@
+{
+  "evidence": [
+    {"id":"E1","content":"evidence exists","verified":true}
+  ],
+  "responsibility": {
+    "state":"ESTABLISHED",
+    "evidenceCount":1,
+    "correspondence":false
+  },
+  "evidenceCount":1,
+  "verifiedEvidenceCount":1,
+  "verificationState":"VERIFIED",
+  "correspondence":false
+}

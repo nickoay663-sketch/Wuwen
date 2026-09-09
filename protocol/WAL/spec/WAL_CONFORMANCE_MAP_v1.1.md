@@ -42,7 +42,7 @@ remain consistent with the applicable normative rule.
 
 ## WAL Core Conformance
 
-### WAL-CORE-01 — Expression Identity and Semantic Boundary
+### WAL-CORE-01 鈥?Expression Identity and Semantic Boundary
 
 Normative source:
 
@@ -66,7 +66,7 @@ Core conformance requirements:
 - keep language identification distinct from factual verification;
 - prevent silent alteration of the original claim.
 
-### WAL-CORE-02 — Information, Evidence and Correspondence
+### WAL-CORE-02 鈥?Information, Evidence and Correspondence
 
 Normative source:
 
@@ -91,7 +91,7 @@ Core conformance requirements:
 - SUPPORTED MUST require definition, independent evidence, explicit
   verification, and explicit correspondence.
 
-### WAL-CORE-03 — Epistemic and Responsibility Boundary
+### WAL-CORE-03 鈥?Epistemic and Responsibility Boundary
 
 Normative source:
 
@@ -114,9 +114,17 @@ Core conformance requirements:
 - UNKNOWN MUST remain a valid final state;
 - the Runtime MUST distinguish known, unknown, verified and
   unverified information;
+  states (e.g. a record MUST NOT simultaneously carry an
+  unresolved verificationState alongside a resolved one for the
+  same claim);
+- a correspondence record MUST NOT be marked matched while its
+  underlying evidence remains unverified, nor be marked
+  unmatched while its underlying evidence is independently
+  verified as supporting the claim;
 - the Runtime MUST expose the boundary of responsible assertion.
+- a single record MUST NOT assert contradictory verification
 
-### WAL-CORE-04 — Responsibility-Bounded Reconstruction
+### WAL-CORE-04 鈥?Responsibility-Bounded Reconstruction
 
 Normative source:
 
@@ -205,7 +213,7 @@ those fields claim a stronger governance state.
 
 ## Gateway Conformance
 
-### WAL-GATEWAY-01 — Gateway Adapter Boundary
+### WAL-GATEWAY-01 鈥?Gateway Adapter Boundary
 
 Normative source:
 
