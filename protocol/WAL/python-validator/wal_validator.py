@@ -718,7 +718,6 @@ def later_stage_introduces_certainty(envelope):
     if (
         envelope.get("previousVerificationState") == "UNKNOWN"
         and envelope.get("verificationState") in {"VERIFIED", "SUPPORTED"}
-        and envelope.get("explicitVerificationTransition") is not True
     ):
         return True
 
