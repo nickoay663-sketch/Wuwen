@@ -433,6 +433,80 @@ const case7Passed =
  * 姹囨€汇€?
  */
 
+const case8Engine = new ResponsibilityEngine({
+    originalContent: "Wuwen Test Expression",
+    reasonings: [validReasoning],
+    correspondences: [
+        {
+            definition: {
+                expression: definition
+            },
+            matched: false,
+            supported: false
+        }
+    ],
+    runtimeTrace: []
+});
+
+const case8 = case8Engine.execute().responsibilities?.[0];
+
+const case8Passed =
+    case8?.verificationStatus === "SUPPORTED" &&
+    case8?.supported === true;
+
+
+const case9Reasoning = {
+    ...validReasoning,
+    evidences: [
+        {
+            content: "Completely unrelated evidence",
+            source: "https://example.com/non-supporting",
+            independent: true,
+            verificationStatus: "VERIFIED",
+            epistemicState: "VERIFIED",
+            verificationBasis: "explicit-verification",
+            runtimeVerificationRecord: true,
+            sourceAvailable: true
+        }
+    ],
+    verifiedEvidences: [
+        {
+            content: "Completely unrelated evidence",
+            source: "https://example.com/non-supporting",
+            independent: true,
+            verificationStatus: "VERIFIED",
+            epistemicState: "VERIFIED",
+            verificationBasis: "explicit-verification",
+            runtimeVerificationRecord: true,
+            sourceAvailable: true
+        }
+    ],
+    supported: true,
+    verificationStatus: "SUPPORTED",
+    epistemicState: "SUPPORTED"
+};
+
+const case9Engine = new ResponsibilityEngine({
+    originalContent: "Wuwen Test Expression",
+    reasonings: [case9Reasoning],
+    correspondences: [
+        {
+            definition: {
+                expression: definition
+            },
+            matched: true,
+            supported: true
+        }
+    ],
+    runtimeTrace: []
+});
+
+const case9 = case9Engine.execute().responsibilities?.[0];
+
+const case9Passed =
+    case9?.verificationStatus !== "SUPPORTED" &&
+    case9?.supported !== true;
+
 const checks = {
 
     noEvidenceBecomesUnknown:
@@ -454,7 +528,13 @@ const checks = {
         case6Passed,
 
     externalVerifiedClaimDoesNotBecomeRuntimeVerified:
-        case7Passed
+        case7Passed,
+
+    correspondenceFalseCannotBlockActualSupport:
+        case8Passed,
+
+    correspondenceTrueCannotCreateActualSupport:
+        case9Passed
 
 };
 
@@ -518,6 +598,24 @@ console.log(
 
                         verificationStatus:
                             case7?.verificationStatus
+                    },
+
+                case8:
+                    {
+                        supported:
+                            case8?.supported,
+
+                        verificationStatus:
+                            case8?.verificationStatus
+                    },
+
+                case9:
+                    {
+                        supported:
+                            case9?.supported,
+
+                        verificationStatus:
+                            case9?.verificationStatus
                     }
 
             }

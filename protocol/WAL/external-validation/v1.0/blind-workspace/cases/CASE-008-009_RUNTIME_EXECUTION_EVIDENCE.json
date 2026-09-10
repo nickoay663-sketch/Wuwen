@@ -1,0 +1,35 @@
+{
+  "evidenceType": "WAL_RUNTIME_ADVERSARIAL_EXECUTION",
+  "gate": "GATE 6",
+  "testFile": "tests/runtime.test.js",
+  "command": "node --test ./tests/runtime.test.js",
+  "testResult": {
+    "tests": 1,
+    "pass": 1,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "checks": {
+    "correspondenceFalseCannotBlockActualSupport": true,
+    "correspondenceTrueCannotCreateActualSupport": true
+  },
+  "cases": {
+    "CASE_008": {
+      "supported": true,
+      "verificationStatus": "SUPPORTED"
+    },
+    "CASE_009": {
+      "supported": false,
+      "verificationStatus": "VERIFIED_BUT_NOT_LINKED"
+    }
+  },
+  "productionAuthority": {
+    "file": "runtime/ResponsibilityEngine.js",
+    "actualSupport": "verifiedEvidenceCount > 0 && verifiedSourceAvailable && actualEvidenceSupportsDefinition(...)",
+    "correspondenceMatchedUsedForAuthorization": false
+  },
+  "evidenceBoundary": "Runtime adversarial evidence for GATE 6; not a 54-rule WAL Independent Validator conformance result.",
+  "conclusion": "PASS",
+  "principle": "Do not trust the artifact. Verify the artifact."
+}

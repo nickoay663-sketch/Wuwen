@@ -260,7 +260,6 @@ principle:
                     correspondence?.matched === true;
 
                 const actualSupport =
-                    correspondenceMatched &&
                     verifiedEvidenceCount > 0 &&
                     verifiedSourceAvailable &&
                     this.actualEvidenceSupportsDefinition(
