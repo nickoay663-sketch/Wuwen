@@ -7,6 +7,7 @@
     "identity": "ExternalAgent-01",
     "timestamp": "2026-08-30T12:00:00Z",
     "verificationState": "VERIFIED",
+    "responsibilityState": "ESTABLISHED",
     "propagationState": "ALLOW",
     "runtimeVersion": "external-v1.0",
     "contractVersion": "1.0",
