@@ -770,6 +770,10 @@ def validate_r03(envelope):
         "passed": (
             isinstance(envelope.get("verificationState"), str)
             and envelope.get("verificationState") in VERIFICATION_STATES
+            and not (
+                envelope.get("knownState") == envelope.get("unknownState")
+                and "knownState" in envelope
+            )
         ),
     })
 
@@ -789,14 +793,27 @@ def validate_r03(envelope):
     checks.append({
         "rule": "WAL-R03-09",
         "passed": (
-            responsibility is None
-            or isinstance(responsibility, dict)
+            ("responsibility" in envelope and responsibility is None)
+            or (
+                responsibility is not None
+                and isinstance(responsibility, dict)
+                and not isinstance(responsibility, list)
+                and isinstance(responsibility.get("responsibilityScope"), dict)
+                and responsibility.get("responsibilityScope") is not None
+                and "claims" in responsibility.get("responsibilityScope")
+                and "evidenceRequired" in responsibility.get("responsibilityScope")
+                and "verifiedEvidenceRequired" in responsibility.get("responsibilityScope")
+                and "verificationRequired" in responsibility.get("responsibilityScope")
+                and "responsibilityDemand" in responsibility
+                and "responsibilityCapacity" in responsibility
+                and isinstance(responsibility.get("responsibilityBoundary"), dict)
+                and responsibility.get("responsibilityBoundary") is not None
+                and "responsibilityJudgment" in responsibility
+            )
         ),
     })
 
     return checks
-
-
 
 def validate_r04(envelope):
     checks = []
