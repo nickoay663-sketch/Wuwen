@@ -656,15 +656,18 @@ def reasoning_exceeds_evidence(envelope):
     else:
         reasoning_evidence_count = envelope.get("reasoningEvidenceCount", 0)
 
-    try:
-        evidence_count = float(evidence_count)
-    except (TypeError, ValueError):
-        evidence_count = 0
+    def is_valid_count(value):
+        return (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and value >= 0
+        )
 
-    try:
-        reasoning_evidence_count = float(reasoning_evidence_count)
-    except (TypeError, ValueError):
-        reasoning_evidence_count = 0
+    if (
+        not is_valid_count(evidence_count)
+        or not is_valid_count(reasoning_evidence_count)
+    ):
+        return True
 
     return reasoning_evidence_count > evidence_count
 
@@ -950,5 +953,16 @@ def load_json(path):
 if __name__ == "__main__":
     import sys
 
-    envelope = load_json(sys.argv[1])
+    data = load_json(sys.argv[1])
+
+    if (
+        isinstance(data, dict)
+        and isinstance(data.get("payload"), dict)
+        and "name" in data
+        and "expect" in data
+    ):
+        envelope = data["payload"]
+    else:
+        envelope = data
+
     print(json.dumps(validate_envelope(envelope), indent=2))
