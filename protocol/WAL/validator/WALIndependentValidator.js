@@ -600,10 +600,24 @@ class WALIndependentValidator {
          * =====================================================
          */
 
+        let evidenceBoundaryValid = false;
+        try {
+            evidenceBoundaryValid =
+                evidenceBoundaryIntegrity(envelope) === true;
+        } catch {
+            evidenceBoundaryValid = false;
+        }
+
         const failedRules =
             checks.filter(
                 check => check.passed !== true
             );
+
+        if (!evidenceBoundaryValid) {
+            failedRules.push({
+                rule: "WAL-EVIDENCE-BOUNDARY"
+            });
+        }
 
         return {
             validator: this.name,
@@ -632,6 +646,67 @@ class WALIndependentValidator {
  * Independent Predicates
  * =============================================================
  */
+
+function evidenceBoundaryIntegrity(envelope) {
+    const evidence = Array.isArray(envelope?.evidence)
+        ? envelope.evidence
+        : [];
+
+    const sourceIdentity = item => {
+        const source = item?.source;
+        if (typeof source === "string" && source.trim().length > 0) {
+            return source;
+        }
+
+        const url = item?.url;
+        if (typeof url === "string" && url.trim().length > 0) {
+            return url;
+        }
+
+        return null;
+    };
+
+    const verifiedEvidence = evidence.filter(
+        item =>
+            item?.verificationStatus === "VERIFIED" &&
+            item?.epistemicState === "VERIFIED" &&
+            item?.verificationBasis != null &&
+            item?.sourceAvailable === true
+    );
+
+    const actualEvidenceCount = evidence.length;
+    const actualVerifiedEvidenceCount = verifiedEvidence.length;
+
+    const actualSourceCount = new Set(
+        evidence
+            .map(sourceIdentity)
+            .filter(identity => identity !== null)
+    ).size;
+
+    const actualVerifiedSourceCount = new Set(
+        verifiedEvidence
+            .map(sourceIdentity)
+            .filter(identity => identity !== null)
+    ).size;
+
+    const declaredCounts = [
+        [envelope.evidenceCount, actualEvidenceCount],
+        [envelope.verifiedEvidenceCount, actualVerifiedEvidenceCount],
+        [envelope.sourceCount, actualSourceCount],
+        [envelope.verifiedSourceCount, actualVerifiedSourceCount]
+    ];
+
+    return declaredCounts.every(([declared, actual]) =>
+        declared === undefined ||
+        (
+            typeof declared === "number" &&
+            Number.isFinite(declared) &&
+            Number.isInteger(declared) &&
+            declared >= 0 &&
+            declared <= actual
+        )
+    );
+}
 
 function getResponsibility(envelope) {
     return (

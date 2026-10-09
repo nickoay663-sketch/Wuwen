@@ -905,6 +905,80 @@ def validate_r04(envelope):
     return checks
 
 
+def evidence_boundary_integrity(envelope):
+    evidence = (
+        envelope.get("evidence")
+        if isinstance(envelope.get("evidence"), list)
+        else []
+    )
+
+    def source_identity(item):
+        if not isinstance(item, dict):
+            return None
+
+        source = item.get("source")
+        if isinstance(source, str) and source.strip():
+            return source
+
+        url = item.get("url")
+        if isinstance(url, str) and url.strip():
+            return url
+
+        return None
+
+    verified_evidence = [
+        item for item in evidence
+        if isinstance(item, dict)
+        and item.get("verificationStatus") == "VERIFIED"
+        and item.get("epistemicState") == "VERIFIED"
+        and item.get("verificationBasis") is not None
+        and item.get("sourceAvailable") is True
+    ]
+
+    actual_evidence_count = len(evidence)
+    actual_verified_evidence_count = len(verified_evidence)
+
+    actual_sources = {
+        identity
+        for identity in (source_identity(item) for item in evidence)
+        if identity is not None
+    }
+    actual_verified_sources = {
+        identity
+        for identity in (
+            source_identity(item) for item in verified_evidence
+        )
+        if identity is not None
+    }
+
+    declared_counts = [
+        ("evidenceCount", actual_evidence_count),
+        ("verifiedEvidenceCount", actual_verified_evidence_count),
+        ("sourceCount", len(actual_sources)),
+        ("verifiedSourceCount", len(actual_verified_sources)),
+    ]
+
+    for field, actual in declared_counts:
+        if field not in envelope:
+            continue
+
+        declared = envelope[field]
+
+        if (
+            not isinstance(declared, (int, float))
+            or isinstance(declared, bool)
+            or declared != declared
+            or declared == float("inf")
+            or declared == float("-inf")
+            or declared < 0
+            or int(declared) != declared
+            or declared > actual
+        ):
+            return False
+
+    return True
+
+
 def validate_envelope(
     envelope,
     original_expression=None,
@@ -924,15 +998,28 @@ def validate_envelope(
     checks.extend(validate_r03(envelope))
     checks.extend(validate_r04(envelope))
 
-    return result(checks)
+    try:
+        evidence_boundary_valid = (
+            evidence_boundary_integrity(envelope) is True
+        )
+    except Exception:
+        evidence_boundary_valid = False
+
+    return result(
+        checks,
+        evidence_boundary_valid=evidence_boundary_valid,
+    )
 
 
-def result(checks):
+def result(checks, evidence_boundary_valid=True):
     failed_rules = [
         {"rule": check["rule"]}
         for check in checks
         if check["passed"] is not True
     ]
+
+    if not evidence_boundary_valid:
+        failed_rules.append({"rule": "WAL-EVIDENCE-BOUNDARY"})
 
     return {
         "status": "CONFORM" if not failed_rules else "NON_CONFORM",
