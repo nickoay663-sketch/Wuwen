@@ -240,15 +240,24 @@ class AuthorizationSequencer {
             this.#trustRootPublicKeyPem, Buffer.from(rootSignatureB64 || "", "base64")); }
         catch { ok = false; }
         if (!ok) return { ok: false, reason: "revocation-not-authorized" };
+        if (revocationSeq !== (this.revocationSeq || 0) + 1) {
+            return { ok: false, reason: "revocation-seq-not-next" };
+        }
+        // ANCHOR_COMMITTED before any committed-state mutation; on ambiguous
+        // write error, read back the authoritative anchor to disambiguate.
+        if (this.freshnessAnchor) {
+            try { this.freshnessAnchor.write(revocationSeq); }
+            catch {
+                if (this.freshnessAnchor.read() !== revocationSeq) {
+                    return { ok: false, reason: "anchor-write-failed-revocation-not-committed" };
+                }
+            }
+        }
         this.revokedSources = this.revokedSources || new Set();
         this.revokedSources.add(sourceId);
         this.revocationSeq = revocationSeq;
         this.revocationEvents = this.revocationEvents || [];
-        if (this.freshnessAnchor) {
-            try { this.freshnessAnchor.write(this.revocationSeq); }
-            catch { return { ok: false, reason: "anchor-write-failed-revocation-not-committed" }; }
-        }
-        this.revocationEvents.push({ sourceId, seq: this.revocationSeq,
+        this.revocationEvents.push({ sourceId, seq: revocationSeq,
             keyFingerprint: fingerprint, rootSignature: rootSignatureB64 });
         return { ok: true };
     }
