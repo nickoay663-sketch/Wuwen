@@ -243,12 +243,16 @@ class AuthorizationSequencer {
         if (revocationSeq !== (this.revocationSeq || 0) + 1) {
             return { ok: false, reason: "revocation-seq-not-next" };
         }
+        if (!this.freshnessAnchor) return { ok: false, reason: "freshness-anchor-required" };
         // ANCHOR_COMMITTED before any committed-state mutation; on ambiguous
         // write error, read back the authoritative anchor to disambiguate.
         if (this.freshnessAnchor) {
             try { this.freshnessAnchor.write(revocationSeq); }
             catch {
-                if (this.freshnessAnchor.read() !== revocationSeq) {
+                let readBack;
+                try { readBack = this.freshnessAnchor.read(); }
+                catch { return { ok: false, reason: "anchor-state-unknown" }; }
+                if (readBack !== revocationSeq) {
                     return { ok: false, reason: "anchor-write-failed-revocation-not-committed" };
                 }
             }
@@ -282,8 +286,11 @@ class AuthorizationSequencer {
             catch { ok = false; }
             if (!ok) return { ok: false, reason: "snapshot-not-authenticated" };
         }
-        const anchorSeq = this.freshnessAnchor ? this.freshnessAnchor.read() : null;
-        if (this.freshnessAnchor && anchorSeq === null) {
+        if (!this.freshnessAnchor) return { ok: false, reason: "freshness-anchor-required" };
+        let anchorSeq;
+        try { anchorSeq = this.freshnessAnchor.read(); }
+        catch { return { ok: false, reason: "anchor-state-unknown" }; }
+        if (anchorSeq === null) {
             return { ok: false, reason: "freshness-anchor-unavailable" };
         }
         const events = body.revocationEvents || [];
@@ -303,6 +310,11 @@ class AuthorizationSequencer {
         }
         if ((body.revocationSeq || 0) < Math.max(this.revocationSeq || 0, anchorSeq || 0)) {
             return { ok: false, reason: "snapshot-rollback-refused" };
+        }
+        const derived = new Set(events.map(e => e.sourceId));
+        const claimed = new Set(body.revokedSources || []);
+        if (derived.size !== claimed.size || [...derived].some(x => !claimed.has(x))) {
+            return { ok: false, reason: "revoked-set-events-inconsistent" };
         }
         this.seenEvidenceNonces = new Set(body.seenEvidenceNonces || []);
         this.revokedSources = new Set(body.revokedSources || []);

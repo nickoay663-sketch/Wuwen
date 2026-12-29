@@ -409,7 +409,8 @@ const checks = {};
     const root = generateKeyPairSync("ed25519");
     const wrong = generateKeyPairSync("ed25519");
     const src = generateKeyPairSync("ed25519");
-    const s = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }));
+    let av = 0; const anchor = { read: () => av, write: v => { av = v; } };
+    const s = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }), anchor);
     const pem = src.publicKey.export({ type: "spki", format: "pem" });
     const canon0 = o => "{" + Object.keys(o).sort()
         .map(k => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}";
@@ -427,7 +428,8 @@ const checks = {};
     const { generateKeyPairSync, sign } = await import("node:crypto");
     const root = generateKeyPairSync("ed25519");
     const src = generateKeyPairSync("ed25519");
-    const s = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }));
+    let av = 0; const anchor = { read: () => av, write: v => { av = v; } };
+    const s = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }), anchor);
     const pem = src.publicKey.export({ type: "spki", format: "pem" });
     const canon0 = o => "{" + Object.keys(o).sort()
         .map(k => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}";
@@ -439,7 +441,7 @@ const checks = {};
     ev.signature = sign(null, Buffer.from(canon0(ev)), src.privateKey).toString("base64");
     checks.e42ValidBeforeRevoke = s.verifyEvidenceSignature(ev) === true;
     const snap = s.snapshotEvidenceState();
-    const s2 = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }));
+    const s2 = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }), anchor);
     s2.registerEvidenceSource("bank", pem, sign(null, Buffer.from(canon0(
         { purpose: "evidence-source-registration", version: 1, sourceId: "bank", publicKeyPem: pem })),
         root.privateKey).toString("base64"));
