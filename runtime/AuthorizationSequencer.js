@@ -314,7 +314,14 @@ class AuthorizationSequencer {
         }
         if (!this.#freshnessAnchor) return { ok: false, reason: "freshness-anchor-required" };
         let anchorSeq;
-        try { anchorSeq = this.#freshnessAnchor.read(); }
+        try { anchorSeq = this.#freshnessAnchor.read(); } catch { return { ok: false, reason: "anchor-state-unknown" }; }
+        if (anchorSeq && typeof anchorSeq === "object") {
+            if (anchorSeq.stateDigest !== digest(body)) {
+                return { ok: false, reason: "snapshot-anchor-digest-mismatch" };
+            }
+            anchorSeq = anchorSeq.revocationSeq;
+        }
+        try { /* anchor read above */ }
         catch { return { ok: false, reason: "anchor-state-unknown" }; }
         if (anchorSeq === null) {
             return { ok: false, reason: "freshness-anchor-unavailable" };
