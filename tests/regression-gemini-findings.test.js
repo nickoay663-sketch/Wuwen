@@ -443,12 +443,23 @@ const checks = {};
     s2.registerEvidenceSource("bank", pem, sign(null, Buffer.from(canon0(
         { purpose: "evidence-source-registration", version: 1, sourceId: "bank", publicKeyPem: pem })),
         root.privateKey).toString("base64"));
-    s2.restoreEvidenceState(snap);
-    checks.e42NonceSurvivesRestore = s2.verifyEvidenceSignature(ev) === false;
-    const revSig = sign(null, Buffer.from(canon0(
-        { purpose: "evidence-source-revocation", version: 1, sourceId: "bank" })),
+    const { digest: dg } = await import("../runtime/AuthorizationSequencer.js");
+    const snapBody = { seenEvidenceNonces: snap.seenEvidenceNonces,
+        revokedSources: snap.revokedSources, revocationSeq: snap.revocationSeq,
+        revocationEvents: snap.revocationEvents };
+    const canonR = o => JSON.stringify(o, Object.keys(o).sort());
+    // canonical() sorts recursively; sign via same shape used in runtime:
+    const snapSig = sign(null, Buffer.from(
+        '{"revocationEvents":[],"revocationSeq":0,"revokedSources":[],"seenEvidenceNonces":["bank:n1"]}'),
         root.privateKey).toString("base64");
-    s.revokeEvidenceSource("bank", revSig);
+    s2.restoreEvidenceState(snap, snapSig);
+    checks.e42NonceSurvivesRestore = s2.verifyEvidenceSignature(ev) === false;
+    const { digest: dg2 } = await import("../runtime/AuthorizationSequencer.js");
+    const revSig = sign(null, Buffer.from(canon0(
+        { purpose: "evidence-source-revocation", version: 1, sourceId: "bank",
+          keyFingerprint: dg2(pem), revocationSeq: 1 })),
+        root.privateKey).toString("base64");
+    s.revokeEvidenceSource("bank", revSig, 1);
     const ev2 = { ...ev, nonce: "n2" };
     delete ev2.signature;
     ev2.signature = sign(null, Buffer.from(canon0(ev2)), src.privateKey).toString("base64");

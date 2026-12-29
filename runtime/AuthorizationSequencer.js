@@ -228,9 +228,12 @@ class AuthorizationSequencer {
         return { ok: true };
     }
 
-    revokeEvidenceSource(sourceId, rootSignatureB64) {
+    revokeEvidenceSource(sourceId, rootSignatureB64, revocationSeq) {
         if (!this.#trustRootPublicKeyPem) return { ok: false, reason: "no-trust-root-pinned" };
-        const payload = canonical({ purpose: "evidence-source-revocation", version: 1, sourceId });
+        const fingerprint = this.evidenceSources && this.evidenceSources.has(sourceId)
+            ? digest(this.evidenceSources.get(sourceId)) : null;
+        const payload = canonical({ purpose: "evidence-source-revocation", version: 1,
+            sourceId, keyFingerprint: fingerprint, revocationSeq });
         let ok = false;
         try { ok = cryptoVerify(null, Buffer.from(payload),
             this.#trustRootPublicKeyPem, Buffer.from(rootSignatureB64 || "", "base64")); }
@@ -238,7 +241,7 @@ class AuthorizationSequencer {
         if (!ok) return { ok: false, reason: "revocation-not-authorized" };
         this.revokedSources = this.revokedSources || new Set();
         this.revokedSources.add(sourceId);
-        this.revocationSeq = (this.revocationSeq || 0) + 1;
+        this.revocationSeq = revocationSeq;
         this.revocationEvents = this.revocationEvents || [];
         this.revocationEvents.push({ sourceId, seq: this.revocationSeq,
             keyFingerprint: this.evidenceSources && this.evidenceSources.has(sourceId)
@@ -249,18 +252,27 @@ class AuthorizationSequencer {
     snapshotEvidenceState() {
         const body = { seenEvidenceNonces: [...(this.seenEvidenceNonces || [])].sort(),
             revokedSources: [...(this.revokedSources || [])].sort(),
-            revocationSeq: this.revocationSeq || 0 };
+            revocationSeq: this.revocationSeq || 0,
+            revocationEvents: this.revocationEvents || [] };
         return { ...body, digest: digest(body) };
     }
-    restoreEvidenceState(state) {
+    restoreEvidenceState(state, rootSignatureB64) {
         const { digest: d, ...body } = state || {};
         if (!d || digest(body) !== d) return { ok: false, reason: "snapshot-integrity-failed" };
+        if (this.#trustRootPublicKeyPem) {
+            let ok = false;
+            try { ok = cryptoVerify(null, Buffer.from(canonical(body)),
+                this.#trustRootPublicKeyPem, Buffer.from(rootSignatureB64 || "", "base64")); }
+            catch { ok = false; }
+            if (!ok) return { ok: false, reason: "snapshot-not-authenticated" };
+        }
         if ((body.revocationSeq || 0) < (this.revocationSeq || 0)) {
             return { ok: false, reason: "snapshot-rollback-refused" };
         }
         this.seenEvidenceNonces = new Set(body.seenEvidenceNonces || []);
         this.revokedSources = new Set(body.revokedSources || []);
         this.revocationSeq = body.revocationSeq || 0;
+        this.revocationEvents = body.revocationEvents || [];
         return { ok: true };
     }
 
