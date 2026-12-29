@@ -148,7 +148,7 @@ class ExecutionLedger {
             degraded_unbound: !this.#sequencer
         };
         this.#authorizations.set(id, record);
-        return { ok: true, record };
+        return { ok: true, record: JSON.parse(JSON.stringify(record)) };
     }
 
     commitExecution(authorizationId, executorIdentity) {
@@ -174,7 +174,7 @@ class ExecutionLedger {
             execution_state: "COMMITTED"
         };
         this.#executions.set(record.execution_id, record);
-        return { ok: true, record };
+        return { ok: true, record: JSON.parse(JSON.stringify(record)) };
     }
 
     startExecution(executionId, voucher, callerIdentity) {
@@ -183,6 +183,9 @@ class ExecutionLedger {
         const auth = this.#authorizations.get(e.authorization_id);
         if (this.#sequencer && auth && auth.degraded_unbound) {
             return { ok: false, reason: "degraded-record-not-inheritable" };
+        }
+        if (e.execution_state === "RESULT_UNKNOWN") {
+            return { ok: false, reason: "unknown-no-retry-permission", state: e.execution_state };
         }
         if (this.#sequencer) {
             if (!voucher) return { ok: false, reason: "start-requires-voucher" };
@@ -213,7 +216,7 @@ class ExecutionLedger {
             return { ok: false, reason: "not-committable-state", state: e.execution_state };
         }
         e.execution_state = "STARTED";
-        return { ok: true, record: e };
+        return { ok: true, record: JSON.parse(JSON.stringify(e)) };
     }
 
     recordEffect(executionId, target, receipt) {
@@ -263,7 +266,7 @@ class ExecutionLedger {
         if (e.execution_state !== "SUCCEEDED") {
             e.execution_state = receipt ? "SUCCEEDED" : "RESULT_UNKNOWN";
         }
-        return { ok: true, event, history: this.#effectEvents.filter(x => x.execution_id === executionId) };
+        return JSON.parse(JSON.stringify({ ok: true, event, history: this.#effectEvents.filter(x => x.execution_id === executionId) }));
     }
 
     // Repeat request: return original state, create no new right.
@@ -272,7 +275,7 @@ class ExecutionLedger {
         const e = [...this.#executions.values()]
             .find(x => x.authorization_id === authorizationId) || null;
         const f = e ? this.#effects.get("effect-" + e.execution_id) || null : null;
-        return { authorization: a, execution: e, effect: f };
+        return JSON.parse(JSON.stringify({ authorization: a, execution: e, effect: f }));
     }
 }
 
