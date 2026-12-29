@@ -40,17 +40,17 @@ class ExecutionLedger {
         if (!this.sequencer) return { ok: false, reason: "sequencer-not-bound" };
         const v = this.sequencer.verifyVoucher(voucher, { ...voucher }, callerIdentity);
         if (!v.ok) return v;
+        this._viaVoucher = true;
         const c = this.consume({ id: voucher.authorizationId,
             intent: { intentDigest: voucher.intentDigest },
             domainId: voucher.domainId, target: voucher.target || null });
-        if (!c.ok && c.reason !== "already-consumed") return c;
-        this._viaVoucher = true;
+        if (!c.ok && c.reason !== "already-consumed") { this._viaVoucher = false; return c; }
         try { return this.commitExecution(voucher.authorizationId, callerIdentity); }
         finally { this._viaVoucher = false; }
     }
 
     consume(authorization) {
-        if (this.sequencer) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
+        if (this.sequencer && !this._viaVoucher) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
         const id = authorization.id;
         if (this.authorizations.has(id)) {
             return { ok: false, reason: "already-consumed", record: this.authorizations.get(id) };
