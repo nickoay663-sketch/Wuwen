@@ -348,7 +348,7 @@ const checks = {};
 
 // 34 E3 outcome evidence threshold
 {
-    const s = new AuthorizationSequencer();
+    let s = new AuthorizationSequencer();
     const v = s.consume(s.epoch, { id: "e34", intent: {}, domainId: "d1",
         nonce: "n-e34", expiresAt: Date.now() + 60000, executorId: "e1",
         target: "bank-A" }).voucher;
@@ -360,13 +360,15 @@ const checks = {};
     const { generateKeyPairSync, sign } = await import("node:crypto");
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     const root = generateKeyPairSync("ed25519");
-    s.trustRootPublicKeyPem = root.publicKey.export({ type: "spki", format: "pem" });
+    s = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }));
+    const v34 = s.consume(s.epoch, { id: "e34", intent: {}, domainId: "d1", nonce: "n-e34", expiresAt: Date.now() + 60000, executorId: "e1", target: "bank-A" }).voucher;
+    s.commitExecutionStart(v34, "e1", "exec-e34");
     const pem = publicKey.export({ type: "spki", format: "pem" });
     const canon0 = o => "{" + Object.keys(o).sort()
         .map(k => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}";
     checks.e40UnauthenticatedRegistrationRefused =
         s.registerEvidenceSource("bank-api", pem, "").ok === false;
-    const rootSig = sign(null, Buffer.from(canon0({ sourceId: "bank-api", publicKeyPem: pem })),
+    const rootSig = sign(null, Buffer.from(canon0({ purpose: "evidence-source-registration", version: 1, sourceId: "bank-api", publicKeyPem: pem })),
         root.privateKey).toString("base64");
     checks.e40RootAuthorizedRegistration =
         s.registerEvidenceSource("bank-api", pem, rootSig).ok === true &&
@@ -376,7 +378,7 @@ const checks = {};
     const canon = o => "{" + Object.keys(o).sort()
         .map(k => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}";
     ev.signature = sign(null, Buffer.from(canon(ev)), privateKey).toString("base64");
-    checks.e34IndependentEvidenceAccepted =
+    checks.registeredSourceSignedEvidenceAccepted =
         s.recordOutcome("e34", "succeeded", ev, s.epoch).ok === true;
     checks.e39ReplayRefused = s.verifyEvidenceSignature(ev) === false;
 }
