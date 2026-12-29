@@ -228,7 +228,30 @@ class AuthorizationSequencer {
         return { ok: true };
     }
 
+    revokeEvidenceSource(sourceId, rootSignatureB64) {
+        if (!this.#trustRootPublicKeyPem) return { ok: false, reason: "no-trust-root-pinned" };
+        const payload = canonical({ purpose: "evidence-source-revocation", version: 1, sourceId });
+        let ok = false;
+        try { ok = cryptoVerify(null, Buffer.from(payload),
+            this.#trustRootPublicKeyPem, Buffer.from(rootSignatureB64 || "", "base64")); }
+        catch { ok = false; }
+        if (!ok) return { ok: false, reason: "revocation-not-authorized" };
+        this.revokedSources = this.revokedSources || new Set();
+        this.revokedSources.add(sourceId);
+        return { ok: true };
+    }
+
+    snapshotEvidenceState() {
+        return { seenEvidenceNonces: [...(this.seenEvidenceNonces || [])],
+                 revokedSources: [...(this.revokedSources || [])] };
+    }
+    restoreEvidenceState(state) {
+        this.seenEvidenceNonces = new Set(state.seenEvidenceNonces || []);
+        this.revokedSources = new Set(state.revokedSources || []);
+    }
+
     verifyEvidenceSignature(evidence) {
+        if (this.revokedSources && this.revokedSources.has(evidence.source)) return false;
         const key = this.evidenceSources && this.evidenceSources.get(evidence.source);
         if (!key || !evidence.signature || !evidence.nonce ||
             !Number.isSafeInteger(evidence.issuedAt) ||

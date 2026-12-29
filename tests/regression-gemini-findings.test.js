@@ -422,6 +422,39 @@ const checks = {};
         s.registerEvidenceSource("x", "not-pem", goodSig).ok === false;
 }
 
+// 42 revocation + nonce persistence
+{
+    const { generateKeyPairSync, sign } = await import("node:crypto");
+    const root = generateKeyPairSync("ed25519");
+    const src = generateKeyPairSync("ed25519");
+    const s = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }));
+    const pem = src.publicKey.export({ type: "spki", format: "pem" });
+    const canon0 = o => "{" + Object.keys(o).sort()
+        .map(k => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}";
+    s.registerEvidenceSource("bank", pem, sign(null, Buffer.from(canon0(
+        { purpose: "evidence-source-registration", version: 1, sourceId: "bank", publicKeyPem: pem })),
+        root.privateKey).toString("base64"));
+    const ev = { authorizationId: "x", executionId: "exec-x", target: "t",
+        source: "bank", nonce: "n1", issuedAt: Date.now() };
+    ev.signature = sign(null, Buffer.from(canon0(ev)), src.privateKey).toString("base64");
+    checks.e42ValidBeforeRevoke = s.verifyEvidenceSignature(ev) === true;
+    const snap = s.snapshotEvidenceState();
+    const s2 = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }));
+    s2.registerEvidenceSource("bank", pem, sign(null, Buffer.from(canon0(
+        { purpose: "evidence-source-registration", version: 1, sourceId: "bank", publicKeyPem: pem })),
+        root.privateKey).toString("base64"));
+    s2.restoreEvidenceState(snap);
+    checks.e42NonceSurvivesRestore = s2.verifyEvidenceSignature(ev) === false;
+    const revSig = sign(null, Buffer.from(canon0(
+        { purpose: "evidence-source-revocation", version: 1, sourceId: "bank" })),
+        root.privateKey).toString("base64");
+    s.revokeEvidenceSource("bank", revSig);
+    const ev2 = { ...ev, nonce: "n2" };
+    delete ev2.signature;
+    ev2.signature = sign(null, Buffer.from(canon0(ev2)), src.privateKey).toString("base64");
+    checks.e42RevokedSourceRefused = s.verifyEvidenceSignature(ev2) === false;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");
