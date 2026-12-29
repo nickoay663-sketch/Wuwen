@@ -11,12 +11,17 @@ class ExecutionLedger {
     #viaVoucher = false;
     #sequencer = null;
     #allowUnboundDegraded = false;
+    #authorizations; #executions; #effects; #effectEvents;
+    get authorizations() { return new Map(JSON.parse(JSON.stringify([...this.#authorizations]))); }
+    get executions() { return new Map(JSON.parse(JSON.stringify([...this.#executions]))); }
+    get effects() { return new Map(JSON.parse(JSON.stringify([...this.#effects]))); }
+    get effectEvents() { return JSON.parse(JSON.stringify(this.#effectEvents)); }
     constructor(state, options) {
         this.#allowUnboundDegraded = !!(options && options.allowUnboundDegraded);
-        this.authorizations = new Map(state?.authorizations || []);
-        this.executions = new Map(state?.executions || []);
-        this.effects = new Map(state?.effects || []);
-        this.effectEvents = state?.effectEvents || [];
+        this.#authorizations = new Map(state?.authorizations || []);
+        this.#executions = new Map(state?.executions || []);
+        this.#effects = new Map(state?.effects || []);
+        this.#effectEvents = state?.effectEvents || [];
         this.seq = state?.seq || 0;
     }
 
@@ -26,10 +31,10 @@ class ExecutionLedger {
         return JSON.parse(JSON.stringify({
             mode: this.#sequencer ? "FULL" : (this.#allowUnboundDegraded ? "DEGRADED" : "UNBOUND"),
             schemaVersion: 1,
-            authorizations: [...this.authorizations],
-            executions: [...this.executions],
-            effects: [...this.effects],
-            effectEvents: this.effectEvents,
+            authorizations: [...this.#authorizations],
+            executions: [...this.#executions],
+            effects: [...this.#effects],
+            effectEvents: this.#effectEvents,
             seq: this.seq
         }));
     }
@@ -47,19 +52,19 @@ class ExecutionLedger {
             return { ok: false, reason: "invalid-sequencer" };
         }
         if (this.#sequencer) return { ok: false, reason: "already-bound-irreversible" };
-        for (const [k, a] of this.authorizations) {
+        for (const [k, a] of this.#authorizations) {
             if (a.degraded_unbound || a.authorization_id !== k) return { ok: false, reason: "degraded-history-not-inheritable" };
         }
-        for (const [k, e] of this.executions) {
+        for (const [k, e] of this.#executions) {
             if (e.degraded_unbound || e.execution_id !== k ||
-                !this.authorizations.has(e.authorization_id)) {
+                !this.#authorizations.has(e.authorization_id)) {
                 return { ok: false, reason: "degraded-history-not-inheritable" };
             }
         }
-        for (const ef of this.effects.values()) {
+        for (const ef of this.#effects.values()) {
             if (ef.degraded_unbound) return { ok: false, reason: "degraded-history-not-inheritable" };
         }
-        for (const ev of this.effectEvents) {
+        for (const ev of this.#effectEvents) {
             if (ev.degraded_unbound) return { ok: false, reason: "degraded-history-not-inheritable" };
         }
         this.#sequencer = sequencer;
@@ -96,8 +101,8 @@ class ExecutionLedger {
         if (!this.#sequencer && !this.#allowUnboundDegraded) return { ok: false, reason: "unbound-degraded-not-authorized" };
         if (this.#sequencer && !this.#viaVoucher) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
         const id = authorization.id;
-        if (this.authorizations.has(id)) {
-            return { ok: false, reason: "already-consumed", record: this.authorizations.get(id) };
+        if (this.#authorizations.has(id)) {
+            return { ok: false, reason: "already-consumed", record: this.#authorizations.get(id) };
         }
         const record = {
             authorization_id: id,
@@ -108,7 +113,7 @@ class ExecutionLedger {
             target: authorization.target || null,
             degraded_unbound: !this.#sequencer
         };
-        this.authorizations.set(id, record);
+        this.#authorizations.set(id, record);
         return { ok: true, record };
     }
 
@@ -119,10 +124,10 @@ class ExecutionLedger {
         if (this.#sequencer && !this.#viaVoucher) {
             return { ok: false, reason: "direct-commit-bypasses-sequencer" };
         }
-        if (!this.authorizations.has(authorizationId)) {
+        if (!this.#authorizations.has(authorizationId)) {
             return { ok: false, reason: "not-consumed" };
         }
-        for (const e of this.executions.values()) {
+        for (const e of this.#executions.values()) {
             if (e.authorization_id === authorizationId) {
                 return { ok: false, reason: "execution-already-committed", record: e };
             }
@@ -134,14 +139,14 @@ class ExecutionLedger {
             execution_commit_sequence: ++this.seq,
             execution_state: "COMMITTED"
         };
-        this.executions.set(record.execution_id, record);
+        this.#executions.set(record.execution_id, record);
         return { ok: true, record };
     }
 
     startExecution(executionId, voucher, callerIdentity) {
-        const e = this.executions.get(executionId);
+        const e = this.#executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
-        const auth = this.authorizations.get(e.authorization_id);
+        const auth = this.#authorizations.get(e.authorization_id);
         if (this.#sequencer && auth && auth.degraded_unbound) {
             return { ok: false, reason: "degraded-record-not-inheritable" };
         }
@@ -175,18 +180,18 @@ class ExecutionLedger {
     }
 
     recordEffect(executionId, target, receipt) {
-        const e = this.executions.get(executionId);
+        const e = this.#executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
-        const auth = this.authorizations.get(e.authorization_id);
+        const auth = this.#authorizations.get(e.authorization_id);
         if (this.#sequencer && auth && auth.degraded_unbound) {
             return { ok: false, reason: "degraded-record-not-inheritable" };
         }
-        const priorEvent = [...this.effectEvents].reverse()
+        const priorEvent = [...this.#effectEvents].reverse()
             .find(x => x.execution_id === executionId);
         if (priorEvent && priorEvent.target !== target) {
             return { ok: false, reason: "effect-target-changed" };
         }
-        const authRec = this.authorizations.get(e.authorization_id);
+        const authRec = this.#authorizations.get(e.authorization_id);
         if (authRec && authRec.target && target !== authRec.target) {
             return { ok: false, reason: "effect-target-mismatch" };
         }
@@ -208,10 +213,10 @@ class ExecutionLedger {
             effect_state: receipt ? "CONFIRMED" : "UNKNOWN",
             external_receipt: receipt || null
         };
-        this.effectEvents.push(event);
+        this.#effectEvents.push(event);
         // Current-state projection derives deterministically from the
         // latest event; history events themselves are never rewritten.
-        this.effects.set("effect-" + executionId, {
+        this.#effects.set("effect-" + executionId, {
             effect_id: "effect-" + executionId, execution_id: executionId,
             target, effect_digest: event.effect_digest,
             effect_state: event.effect_state, external_receipt: event.external_receipt
@@ -221,15 +226,15 @@ class ExecutionLedger {
         if (e.execution_state !== "SUCCEEDED") {
             e.execution_state = receipt ? "SUCCEEDED" : "RESULT_UNKNOWN";
         }
-        return { ok: true, event, history: this.effectEvents.filter(x => x.execution_id === executionId) };
+        return { ok: true, event, history: this.#effectEvents.filter(x => x.execution_id === executionId) };
     }
 
     // Repeat request: return original state, create no new right.
     status(authorizationId) {
-        const a = this.authorizations.get(authorizationId) || null;
-        const e = [...this.executions.values()]
+        const a = this.#authorizations.get(authorizationId) || null;
+        const e = [...this.#executions.values()]
             .find(x => x.authorization_id === authorizationId) || null;
-        const f = e ? this.effects.get("effect-" + e.execution_id) || null : null;
+        const f = e ? this.#effects.get("effect-" + e.execution_id) || null : null;
         return { authorization: a, execution: e, effect: f };
     }
 }
