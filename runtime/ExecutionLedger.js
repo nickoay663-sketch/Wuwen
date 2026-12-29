@@ -100,22 +100,21 @@ class ExecutionLedger {
             if (voucher.authorizationId !== e.authorization_id) {
                 return { ok: false, reason: "start-voucher-mismatch" };
             }
-            const v = this.sequencer.commitExecutionStart(voucher, callerIdentity);
-            if (!v.ok) {
-                // Recovery: start already committed in authority sequence
-                // but ledger crashed before recording it. Rebuild from
-                // original record; never mint a second start right.
-                const prior = this.sequencer.queryStartRecord(voucher.authorizationId);
-                if (prior && prior.voucherDigest === voucher.voucherDigest &&
+            // Recovery first: an already-committed start is a historical
+            // fact; freeze/failover after it must not erase it.
+            const prior = this.sequencer.queryStartRecord(voucher.authorizationId);
+            if (prior) {
+                if (prior.voucherDigest === voucher.voucherDigest &&
                     prior.executorId === callerIdentity) {
                     e.start_record = prior;
                 } else {
-                    return { ok: false, reason: "start-authority-invalid:" + v.reason };
+                    return { ok: false, reason: "start-recovery-binding-mismatch" };
                 }
             } else {
+                const v = this.sequencer.commitExecutionStart(voucher, callerIdentity);
+                if (!v.ok) return { ok: false, reason: "start-authority-invalid:" + v.reason };
                 e.start_record = v.startRecord;
             }
-        }
         if (e.execution_state !== "COMMITTED") {
             return { ok: false, reason: "not-committable-state", state: e.execution_state };
         }

@@ -308,6 +308,27 @@ const checks = {};
         l.status("e31a").execution.execution_state === "STARTED";
 }
 
+// 32 E2 true crash recovery incl. freeze after start
+{
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, { id: "e32b", intent: { action: "payment" },
+        domainId: "d1", nonce: "n-e32b", expiresAt: Date.now() + 60000,
+        executorId: "e1", target: "bank-A" }).voucher;
+    const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
+    let l = new ExecutionLedger(); l.bindSequencer(s);
+    l.commitWithVoucher(v, "e1");
+    const snap = l.snapshot();
+    s.commitExecutionStart(v, "e1");
+    s.freeze(s.epoch);
+    l = ExecutionLedger.restore(snap); l.bindSequencer(s);
+    const ex = l.status("e32b").execution;
+    const startsBefore = s.log.filter(x => x.type === "execution-start").length;
+    checks.e32TrueCrashRecoveryAfterFreeze =
+        l.startExecution(ex.execution_id, v, "e1").ok === true &&
+        l.status("e32b").execution.execution_state === "STARTED" &&
+        s.log.filter(x => x.type === "execution-start").length === startsBefore;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");
