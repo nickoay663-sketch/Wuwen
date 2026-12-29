@@ -346,6 +346,21 @@ const checks = {};
         l.startExecution("exec-e33-clone", v, "e1").ok === false;
 }
 
+// 34 E3 outcome evidence threshold
+{
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, { id: "e34", intent: {}, domainId: "d1",
+        nonce: "n-e34", expiresAt: Date.now() + 60000, executorId: "e1",
+        target: "bank-A" }).voucher;
+    s.commitExecutionStart(v, "e1", "exec-e34");
+    checks.e34NoEvidenceSucceededRefused =
+        s.recordOutcome("e34", "succeeded", null, s.epoch).ok === false;
+    checks.e34SelfEvidenceRefused = s.recordOutcome("e34", "succeeded",
+        { authorizationId: "e34", source: "e1" }, s.epoch).ok === false;
+    checks.e34IndependentEvidenceAccepted = s.recordOutcome("e34", "succeeded",
+        { authorizationId: "e34", source: "bank-api" }, s.epoch).ok === true;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");

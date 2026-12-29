@@ -222,6 +222,14 @@ class AuthorizationSequencer {
         if (!(legal[c.outcome] || []).includes(outcome)) {
             return { ok: false, reason: "illegal-outcome-transition", from: c.outcome, to: outcome };
         }
+        if (outcome === "succeeded") {
+            if (!evidence || typeof evidence !== "object" ||
+                evidence.authorizationId !== authorizationId ||
+                typeof evidence.source !== "string" || !evidence.source ||
+                evidence.source === c.voucher.executorId) {
+                return { ok: false, reason: "succeeded-requires-independent-bound-evidence" };
+            }
+        }
         const committed = this.commit(epoch, { type: "outcome", authorizationId, outcome });
         if (!committed.ok) return committed;
         c.outcomeEvents = c.outcomeEvents || [];
