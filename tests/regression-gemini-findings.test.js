@@ -359,8 +359,18 @@ const checks = {};
         { authorizationId: "e34", source: "e1" }, s.epoch).ok === false;
     const { generateKeyPairSync, sign } = await import("node:crypto");
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-    s.registerEvidenceSource("bank-api",
-        publicKey.export({ type: "spki", format: "pem" }));
+    const root = generateKeyPairSync("ed25519");
+    s.trustRootPublicKeyPem = root.publicKey.export({ type: "spki", format: "pem" });
+    const pem = publicKey.export({ type: "spki", format: "pem" });
+    const canon0 = o => "{" + Object.keys(o).sort()
+        .map(k => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}";
+    checks.e40UnauthenticatedRegistrationRefused =
+        s.registerEvidenceSource("bank-api", pem, "").ok === false;
+    const rootSig = sign(null, Buffer.from(canon0({ sourceId: "bank-api", publicKeyPem: pem })),
+        root.privateKey).toString("base64");
+    checks.e40RootAuthorizedRegistration =
+        s.registerEvidenceSource("bank-api", pem, rootSig).ok === true &&
+        s.registerEvidenceSource("bank-api", pem, rootSig).ok === false;
     const ev = { authorizationId: "e34", executionId: "exec-e34", target: "bank-A",
         source: "bank-api", nonce: "ev-1", issuedAt: Date.now() };
     const canon = o => "{" + Object.keys(o).sort()

@@ -41,7 +41,8 @@ export function digest(value) {
 }
 
 class AuthorizationSequencer {
-    constructor() {
+    constructor(trustRootPublicKeyPem) {
+        this.trustRootPublicKeyPem = trustRootPublicKeyPem || null;
         this.epoch = 1;
         this.seq = 0;
         this.log = [];
@@ -196,9 +197,24 @@ class AuthorizationSequencer {
 
     // External evidence source registry: public keys pinned outside
     // the executor; executor cannot register its own source.
-    registerEvidenceSource(sourceId, publicKeyPem) {
+    // Registration requires authorization by the pinned trust root
+    // (single-person governance root; independence not claimed).
+    // Ordinary execution paths hold no root key and cannot register.
+    registerEvidenceSource(sourceId, publicKeyPem, rootSignatureB64) {
+        if (!this.trustRootPublicKeyPem) return { ok: false, reason: "no-trust-root-pinned" };
         this.evidenceSources = this.evidenceSources || new Map();
+        if (this.evidenceSources.has(sourceId)) {
+            return { ok: false, reason: "source-already-registered-no-overwrite" };
+        }
+        const payload = canonical({ sourceId, publicKeyPem });
+        let ok = false;
+        try {
+            ok = cryptoVerify(null, Buffer.from(payload),
+                this.trustRootPublicKeyPem, Buffer.from(rootSignatureB64 || "", "base64"));
+        } catch { ok = false; }
+        if (!ok) return { ok: false, reason: "registration-not-authorized-by-trust-root" };
         this.evidenceSources.set(sourceId, publicKeyPem);
+        return { ok: true };
     }
 
     verifyEvidenceSignature(evidence) {
