@@ -293,6 +293,13 @@ class AuthorizationSequencer {
         if (anchorSeq === null) {
             return { ok: false, reason: "freshness-anchor-unavailable" };
         }
+        if (!Number.isSafeInteger(anchorSeq) || anchorSeq < 0) {
+            return { ok: false, reason: "anchor-value-invalid" };
+        }
+        if ((body.revocationSeq || 0) !== anchorSeq) {
+            return { ok: false, reason: "snapshot-anchor-seq-mismatch" };
+        }
+        const derived = new Set(events.map(e => e.sourceId));
         const events = body.revocationEvents || [];
         if (events.length !== (body.revocationSeq || 0)) {
             return { ok: false, reason: "snapshot-events-not-continuous" };
@@ -308,10 +315,6 @@ class AuthorizationSequencer {
             catch { ok = false; }
             if (!ok) return { ok: false, reason: "revocation-event-signature-invalid" };
         }
-        if ((body.revocationSeq || 0) < Math.max(this.revocationSeq || 0, anchorSeq || 0)) {
-            return { ok: false, reason: "snapshot-rollback-refused" };
-        }
-        const derived = new Set(events.map(e => e.sourceId));
         const claimed = new Set(body.revokedSources || []);
         if (derived.size !== claimed.size || [...derived].some(x => !claimed.has(x))) {
             return { ok: false, reason: "revoked-set-events-inconsistent" };

@@ -480,19 +480,24 @@ const checks = {};
     checks.e43RollbackRefused = s.restoreEvidenceState(snap).ok === false;
 }
 
-// 44 external freshness anchor anti-rollback across restart
+// 44 external freshness anchor anti-rollback across restart (real trust root)
 {
-    let anchorValue = 8;
-    const anchor = { read: () => anchorValue, write: v => { anchorValue = v; } };
+    const { generateKeyPairSync, sign } = await import("node:crypto");
+    const root = generateKeyPairSync("ed25519");
+    const rootPem = root.publicKey.export({ type: "spki", format: "pem" });
     const { digest: dg } = await import("../runtime/AuthorizationSequencer.js");
-    const s = new AuthorizationSequencer(null, anchor);
     const body = { seenEvidenceNonces: [], revokedSources: [], revocationSeq: 3, revocationEvents: [] };
     const oldSnap = { ...body, digest: dg(body) };
-    checks.e44OldSnapshotRefusedAfterRestart =
-        s.restoreEvidenceState(oldSnap).ok === false;
-    const s2 = new AuthorizationSequencer(null, { read: () => null, write: () => {} });
-    checks.e44AnchorUnavailableRefused =
-        s2.restoreEvidenceState(oldSnap).ok === false;
+    const canonS = '{"revocationEvents":[],"revocationSeq":3,"revokedSources":[],"seenEvidenceNonces":[]}';
+    const sig = sign(null, Buffer.from(canonS), root.privateKey).toString("base64");
+    const s = new AuthorizationSequencer(rootPem, { read: () => 8, write: () => {} });
+    const r = s.restoreEvidenceState(oldSnap, sig);
+    checks.e44OldSnapshotRefusedAfterRestart = r.ok === false && r.reason === "snapshot-anchor-seq-mismatch";
+    const s2 = new AuthorizationSequencer(rootPem, { read: () => null, write: () => {} });
+    checks.e44AnchorUnavailableRefused = s2.restoreEvidenceState(oldSnap, sig).ok === false;
+    const s3 = new AuthorizationSequencer(rootPem, { read: () => 1, write: () => {} });
+    checks.e44SnapshotAboveAnchorRefused =
+        s3.restoreEvidenceState(oldSnap, sig).reason === "snapshot-anchor-seq-mismatch";
 }
 
 const passed = Object.values(checks).every(Boolean);
