@@ -299,8 +299,8 @@ class AuthorizationSequencer {
         if ((body.revocationSeq || 0) !== anchorSeq) {
             return { ok: false, reason: "snapshot-anchor-seq-mismatch" };
         }
-        const derived = new Set(events.map(e => e.sourceId));
         const events = body.revocationEvents || [];
+        const derived = new Set(events.map(e => e.sourceId));
         if (events.length !== (body.revocationSeq || 0)) {
             return { ok: false, reason: "snapshot-events-not-continuous" };
         }
