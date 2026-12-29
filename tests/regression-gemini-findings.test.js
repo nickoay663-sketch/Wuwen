@@ -261,7 +261,7 @@ const checks = {};
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
     let l = new ExecutionLedger(null, { allowUnboundDegraded: true }); l.bindSequencer(s);
     checks.e29BoundCommit = l.commitWithVoucher(v, "e1").ok === true;
-    l = ExecutionLedger.restore(l.snapshot(), { allowUnboundDegraded: true }); l.bindSequencer(s);
+    l = ExecutionLedger.restore(l.snapshot()); l.bindSequencer(s);
     checks.e29NoSecondExecutionRightAfterCrash =
         l.commitWithVoucher(v, "e1").ok === false;
     s.freeze(s.epoch);
@@ -320,7 +320,7 @@ const checks = {};
     const snap = l.snapshot();
     s.commitExecutionStart(v, "e1", "exec-e32b");
     s.freeze(s.epoch);
-    l = ExecutionLedger.restore(snap, { allowUnboundDegraded: true }); l.bindSequencer(s);
+    l = ExecutionLedger.restore(snap); l.bindSequencer(s);
     const ex = l.status("e32b").execution;
     const startsBefore = s.log.filter(x => x.type === "execution-start").length;
     checks.e32TrueCrashRecoveryAfterFreeze =
