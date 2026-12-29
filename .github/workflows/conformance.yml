@@ -1,0 +1,17 @@
+name: Wuwen Conformance
+on:
+  push:
+    branches: ["audit/**"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run conformance tests
+        run: npm test
