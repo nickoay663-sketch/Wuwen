@@ -272,6 +272,10 @@ class AuthorizationSequencer {
         if (this.freshnessAnchor && anchorSeq === null) {
             return { ok: false, reason: "freshness-anchor-unavailable" };
         }
+        if ((body.revocationSeq || 0) > (anchorSeq || 0) &&
+            (body.revocationEvents || []).length !== (body.revocationSeq || 0)) {
+            return { ok: false, reason: "snapshot-events-not-continuous" };
+        }
         if ((body.revocationSeq || 0) < Math.max(this.revocationSeq || 0, anchorSeq || 0)) {
             return { ok: false, reason: "snapshot-rollback-refused" };
         }
