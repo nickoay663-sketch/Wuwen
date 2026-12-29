@@ -244,10 +244,12 @@ class AuthorizationSequencer {
         this.revokedSources.add(sourceId);
         this.revocationSeq = revocationSeq;
         this.revocationEvents = this.revocationEvents || [];
-        if (this.freshnessAnchor) this.freshnessAnchor.write(this.revocationSeq);
+        if (this.freshnessAnchor) {
+            try { this.freshnessAnchor.write(this.revocationSeq); }
+            catch { return { ok: false, reason: "anchor-write-failed-revocation-not-committed" }; }
+        }
         this.revocationEvents.push({ sourceId, seq: this.revocationSeq,
-            keyFingerprint: this.evidenceSources && this.evidenceSources.has(sourceId)
-                ? digest(this.evidenceSources.get(sourceId)) : null });
+            keyFingerprint: fingerprint, rootSignature: rootSignatureB64 });
         return { ok: true };
     }
 
@@ -261,7 +263,10 @@ class AuthorizationSequencer {
     restoreEvidenceState(state, rootSignatureB64) {
         const { digest: d, ...body } = state || {};
         if (!d || digest(body) !== d) return { ok: false, reason: "snapshot-integrity-failed" };
-        if (this.#trustRootPublicKeyPem) {
+        if (!this.#trustRootPublicKeyPem) {
+            return { ok: false, reason: "no-trust-root-protected-restore-refused" };
+        }
+        {
             let ok = false;
             try { ok = cryptoVerify(null, Buffer.from(canonical(body)),
                 this.#trustRootPublicKeyPem, Buffer.from(rootSignatureB64 || "", "base64")); }
@@ -272,9 +277,20 @@ class AuthorizationSequencer {
         if (this.freshnessAnchor && anchorSeq === null) {
             return { ok: false, reason: "freshness-anchor-unavailable" };
         }
-        if ((body.revocationSeq || 0) > (anchorSeq || 0) &&
-            (body.revocationEvents || []).length !== (body.revocationSeq || 0)) {
+        const events = body.revocationEvents || [];
+        if (events.length !== (body.revocationSeq || 0)) {
             return { ok: false, reason: "snapshot-events-not-continuous" };
+        }
+        for (let i = 0; i < events.length; i++) {
+            const ev = events[i];
+            if (ev.seq !== i + 1) return { ok: false, reason: "revocation-seq-gap" };
+            const payload = canonical({ purpose: "evidence-source-revocation", version: 1,
+                sourceId: ev.sourceId, keyFingerprint: ev.keyFingerprint, revocationSeq: ev.seq });
+            let ok = false;
+            try { ok = cryptoVerify(null, Buffer.from(payload),
+                this.#trustRootPublicKeyPem, Buffer.from(ev.rootSignature || "", "base64")); }
+            catch { ok = false; }
+            if (!ok) return { ok: false, reason: "revocation-event-signature-invalid" };
         }
         if ((body.revocationSeq || 0) < Math.max(this.revocationSeq || 0, anchorSeq || 0)) {
             return { ok: false, reason: "snapshot-rollback-refused" };
