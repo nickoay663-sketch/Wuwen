@@ -63,7 +63,8 @@ class AuthorizationSequencer {
     commit(epoch, entry) {
         if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
         if (epoch !== this.epoch) return { ok: false, reason: "stale-epoch-fenced" };
-        const record = { seq: ++this.seq, epoch, ...entry };
+        const prev = this.log[this.log.length - 1];
+        const record = { seq: ++this.seq, epoch, prevHash: prev ? prev.hash : null, ...entry };
         record.hash = digest(record);
         this.log.push(record);
         return { ok: true, record };
@@ -93,6 +94,9 @@ class AuthorizationSequencer {
             !Number.isSafeInteger(authorization.expiresAt) ||
             authorization.expiresAt <= Date.now()) {
             return { ok: false, reason: "voucher-required-field-missing-or-invalid" };
+        }
+        if ([...this.consumed.values()].some(c => c.voucher && c.voucher.nonce === authorization.nonce)) {
+            return { ok: false, reason: "nonce-reused" };
         }
         if (this.consumed.has(id)) {
             return { ok: false, reason: "already-consumed", prior: this.consumed.get(id) };

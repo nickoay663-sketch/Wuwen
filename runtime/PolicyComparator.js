@@ -19,6 +19,7 @@ function normalizePolicy(policy) {
         if (!p || typeof p.action !== "string" ||
             typeof p.resource !== "string" ||
             typeof p.subject !== "string") return null;
+        if (Object.keys(p).some(k => !["action","resource","subject"].includes(k))) return null;
         return JSON.stringify([p.action, p.resource, p.subject]);
     });
     if (tuples.includes(null)) return null;

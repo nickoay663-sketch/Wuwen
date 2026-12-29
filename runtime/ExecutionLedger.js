@@ -103,6 +103,11 @@ class ExecutionLedger {
     recordEffect(executionId, target, receipt) {
         const e = this.executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
+        const priorEvent = [...this.effectEvents].reverse()
+            .find(x => x.execution_id === executionId);
+        if (priorEvent && priorEvent.target !== target) {
+            return { ok: false, reason: "effect-target-changed" };
+        }
         const authRec = this.authorizations.get(e.authorization_id);
         if (authRec && authRec.target && target !== authRec.target) {
             return { ok: false, reason: "effect-target-mismatch" };

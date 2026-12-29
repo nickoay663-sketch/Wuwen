@@ -192,6 +192,30 @@ const checks = {};
         new ComponentRegistry(pinned), current).ok === false;
 }
 
+// 21-24 N2/N3/N5/N6
+{
+    const { comparePolicies } = await import("../runtime/PolicyComparator.js");
+    checks.n2ExtraKeyUndecidable = comparePolicies(
+        { permits: [{ action: "read", resource: "r1", subject: "u" }] },
+        { permits: [{ action: "read", resource: "r1", subject: "u", condition: "mfa" }] }
+    ).result === "UNDECIDABLE";
+    const s = new AuthorizationSequencer();
+    const a = { id: "n6a", intent: {}, domainId: "d1", nonce: "same",
+        expiresAt: Date.now() + 60000, executorId: "e1" };
+    checks.n6NonceUnique = s.consume(s.epoch, a).ok === true &&
+        s.consume(s.epoch, { ...a, id: "n6b" }).ok === false;
+    checks.n5HashChained = s.log.length >= 1 &&
+        s.log.every((r, i) => r.prevHash === (i ? s.log[i-1].hash : null));
+    const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
+    const l = new ExecutionLedger();
+    l.consume({ id: "n3", intent: {}, domainId: "d1" });
+    const ex = l.commitExecution("n3", "e").record;
+    l.startExecution(ex.execution_id);
+    l.recordEffect(ex.execution_id, "bank-A", null);
+    checks.n3TargetChangeRefused = l.recordEffect(ex.execution_id, "bank-B",
+        { execution_id: ex.execution_id, target: "bank-B", source: "ext" }).ok === false;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");
