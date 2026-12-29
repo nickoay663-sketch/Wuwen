@@ -37,6 +37,10 @@ class ExecutionLedger {
     }
 
     bindSequencer(sequencer) {
+        if (!sequencer || typeof sequencer.verifyVoucher !== "function") {
+            return { ok: false, reason: "invalid-sequencer" };
+        }
+        if (this.#sequencer) return { ok: false, reason: "already-bound-irreversible" };
         for (const [k, a] of this.authorizations) {
             if (a.degraded_unbound || a.authorization_id !== k) return { ok: false, reason: "degraded-history-not-inheritable" };
         }
