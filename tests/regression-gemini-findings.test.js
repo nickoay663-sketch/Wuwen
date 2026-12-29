@@ -7,7 +7,7 @@ const checks = {};
 
 // 1 recordEffect append-only: UNKNOWN event retained after later receipt
 {
-    const l = new ExecutionLedger();
+    const l = new ExecutionLedger(null, { allowUnboundDegraded: true });
     l.consume({ id: "g1", intent: { action: "payment", amount: 1 } });
     const c = l.commitExecution("g1", "exec1");
     l.startExecution(c.record.execution_id);
@@ -54,8 +54,8 @@ const checks = {};
     const s = new AuthorizationSequencer();
     const auth = { id: "g4", intent: { action: "payment", amount: 1 }, nonce: "n", executorId: "e" };
     s.consume(s.epoch, auth);
-    let l = new ExecutionLedger();
-    l = ExecutionLedger.restore(l.snapshot()); // crash window
+    let l = new ExecutionLedger(null, { allowUnboundDegraded: true });
+    l = ExecutionLedger.restore(l.snapshot(), { allowUnboundDegraded: true }); // crash window
     checks.g4NoExecutionWithoutConsumeRecord =
         l.commitExecution("g4", "e").ok === false;
     checks.g4NoSecondConsume = s.consume(s.epoch, auth).ok === false;
@@ -113,7 +113,7 @@ const checks = {};
 }
 {
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
-    const l = new ExecutionLedger();
+    const l = new ExecutionLedger(null, { allowUnboundDegraded: true });
     l.consume({ id: "g11", intent: {}, domainId: "d1" });
     const ex = l.commitExecution("g11", "e").record;
     checks.g11EffectBeforeStartRefused =
@@ -164,7 +164,7 @@ const checks = {};
     }
     checks.f7CanonicalStrict = f7 === 4;
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
-    const l = new ExecutionLedger(); l.bindSequencer(s);
+    const l = new ExecutionLedger(null, { allowUnboundDegraded: true }); l.bindSequencer(s);
     checks.f3DirectBypassRefused =
         l.consume({ id: "forged", intent: {} }).ok === false &&
         l.commitExecution("forged", "evil").ok === false;
@@ -207,7 +207,7 @@ const checks = {};
     checks.n5HashChained = s.log.length >= 1 &&
         s.log.every((r, i) => r.prevHash === (i ? s.log[i-1].hash : null));
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
-    const l = new ExecutionLedger();
+    const l = new ExecutionLedger(null, { allowUnboundDegraded: true });
     l.consume({ id: "n3", intent: {}, domainId: "d1" });
     const ex = l.commitExecution("n3", "e").record;
     l.startExecution(ex.execution_id);
@@ -259,9 +259,9 @@ const checks = {};
         s.recordOutcome("e28", "succeeded", null, s.epoch).ok === false;
     s.setReachable(true);
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
-    let l = new ExecutionLedger(); l.bindSequencer(s);
+    let l = new ExecutionLedger(null, { allowUnboundDegraded: true }); l.bindSequencer(s);
     checks.e29BoundCommit = l.commitWithVoucher(v, "e1").ok === true;
-    l = ExecutionLedger.restore(l.snapshot()); l.bindSequencer(s);
+    l = ExecutionLedger.restore(l.snapshot(), { allowUnboundDegraded: true }); l.bindSequencer(s);
     checks.e29NoSecondExecutionRightAfterCrash =
         l.commitWithVoucher(v, "e1").ok === false;
     s.freeze(s.epoch);
@@ -276,7 +276,7 @@ const checks = {};
         domainId: "d1", nonce: "n-s30", expiresAt: Date.now() + 60000,
         executorId: "e1", target: "bank-A" }).voucher;
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
-    const l = new ExecutionLedger(); l.bindSequencer(s);
+    const l = new ExecutionLedger(null, { allowUnboundDegraded: true }); l.bindSequencer(s);
     l.commitWithVoucher(v, "e1");
     const ex = l.status("s30").execution;
     s.freeze(s.epoch);
@@ -295,7 +295,7 @@ const checks = {};
         executorId: "e1", target: "bank-A" }).voucher;
     const vA = mk("e31a"), vB = mk("e31b");
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
-    const l = new ExecutionLedger(); l.bindSequencer(s);
+    const l = new ExecutionLedger(null, { allowUnboundDegraded: true }); l.bindSequencer(s);
     l.commitWithVoucher(vA, "e1"); l.commitWithVoucher(vB, "e1");
     const exB = l.status("e31b").execution;
     checks.e31MismatchBeforeCommit =
@@ -315,12 +315,12 @@ const checks = {};
         domainId: "d1", nonce: "n-e32b", expiresAt: Date.now() + 60000,
         executorId: "e1", target: "bank-A" }).voucher;
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
-    let l = new ExecutionLedger(); l.bindSequencer(s);
+    let l = new ExecutionLedger(null, { allowUnboundDegraded: true }); l.bindSequencer(s);
     l.commitWithVoucher(v, "e1");
     const snap = l.snapshot();
     s.commitExecutionStart(v, "e1", "exec-e32b");
     s.freeze(s.epoch);
-    l = ExecutionLedger.restore(snap); l.bindSequencer(s);
+    l = ExecutionLedger.restore(snap, { allowUnboundDegraded: true }); l.bindSequencer(s);
     const ex = l.status("e32b").execution;
     const startsBefore = s.log.filter(x => x.type === "execution-start").length;
     checks.e32TrueCrashRecoveryAfterFreeze =
@@ -336,7 +336,7 @@ const checks = {};
         nonce: "n-e33", expiresAt: Date.now() + 60000, executorId: "e1",
         target: "bank-A" }).voucher;
     const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
-    const l = new ExecutionLedger(); l.bindSequencer(s);
+    const l = new ExecutionLedger(null, { allowUnboundDegraded: true }); l.bindSequencer(s);
     l.commitWithVoucher(v, "e1");
     const ex = l.status("e33").execution;
     l.startExecution(ex.execution_id, v, "e1");

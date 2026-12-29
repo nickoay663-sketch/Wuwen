@@ -9,7 +9,8 @@ import { digest } from "./AuthorizationSequencer.js";
 
 class ExecutionLedger {
     #viaVoucher = false;
-    constructor(state) {
+    constructor(state, options) {
+        this.allowUnboundDegraded = !!(options && options.allowUnboundDegraded);
         this.authorizations = new Map(state?.authorizations || []);
         this.executions = new Map(state?.executions || []);
         this.effects = new Map(state?.effects || []);
@@ -29,8 +30,8 @@ class ExecutionLedger {
         }));
     }
 
-    static restore(snapshot) {
-        return new ExecutionLedger(snapshot);
+    static restore(snapshot, options) {
+        return new ExecutionLedger(snapshot, options);
     }
 
     bindSequencer(sequencer) { this.sequencer = sequencer; }
@@ -52,6 +53,7 @@ class ExecutionLedger {
     }
 
     consume(authorization) {
+        if (!this.sequencer && !this.allowUnboundDegraded) return { ok: false, reason: "unbound-degraded-not-authorized" };
         if (this.sequencer && !this.#viaVoucher) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
         const id = authorization.id;
         if (this.authorizations.has(id)) {
@@ -70,6 +72,9 @@ class ExecutionLedger {
     }
 
     commitExecution(authorizationId, executorIdentity) {
+        if (!this.sequencer && !this.allowUnboundDegraded) {
+            return { ok: false, reason: "unbound-degraded-not-authorized" };
+        }
         if (this.sequencer && !this.#viaVoucher) {
             return { ok: false, reason: "direct-commit-bypasses-sequencer" };
         }
