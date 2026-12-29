@@ -115,6 +115,7 @@ class ExecutionLedger {
                 if (!v.ok) return { ok: false, reason: "start-authority-invalid:" + v.reason };
                 e.start_record = v.startRecord;
             }
+        }
         if (e.execution_state !== "COMMITTED") {
             return { ok: false, reason: "not-committable-state", state: e.execution_state };
         }
