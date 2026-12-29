@@ -24,6 +24,8 @@ class ExecutionLedger {
     // fresh instance. Anything not in here is lost, as in a crash.
     snapshot() {
         return JSON.parse(JSON.stringify({
+            mode: this.#sequencer ? "FULL" : (this.#allowUnboundDegraded ? "DEGRADED" : "UNBOUND"),
+            schemaVersion: 1,
             authorizations: [...this.authorizations],
             executions: [...this.executions],
             effects: [...this.effects],
@@ -33,6 +35,13 @@ class ExecutionLedger {
     }
 
     static restore(snapshot, options) {
+        const degraded = !!(options && options.allowUnboundDegraded);
+        if (snapshot && snapshot.mode === "DEGRADED" && !degraded) {
+            throw new Error("degraded-snapshot-cannot-restore-as-full");
+        }
+        if (snapshot && snapshot.mode === "FULL" && degraded) {
+            throw new Error("full-snapshot-cannot-restore-as-degraded");
+        }
         return new ExecutionLedger(snapshot, options);
     }
 
