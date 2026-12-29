@@ -112,6 +112,9 @@ class AuthorizationSequencer {
         // Freeze supersedes unstarted execution authority (governance
         // decision A): consumption is not permanent execution right.
         if (this.frozen) return { ok: false, reason: "frozen-unstarted-voucher-invalid" };
+        // Authority transfer supersedes unstarted vouchers: an old-epoch
+        // voucher must not execute after failover; re-authorization required.
+        if (voucher.epoch !== this.epoch) return { ok: false, reason: "stale-epoch-voucher-invalid" };
         if (this.revoked.has(voucher.authorizationId)) return { ok: false, reason: "revoked" };
         if (voucher.expiresAt && Date.now() > voucher.expiresAt) {
             return { ok: false, reason: "voucher-expired" };

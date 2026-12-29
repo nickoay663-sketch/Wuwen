@@ -84,6 +84,18 @@ const checks = {};
         s.consume(s.epoch, { id: "g7", intent: { action: "payment", amount: 1 }, domainId: "d2" }).ok === false;
 }
 
+// 8 R1 directed attack: consumed, unexecuted, failover, old voucher executes
+{
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, {
+        id: "g8", intent: { action: "payment", amount: 50 }, domainId: "d1",
+        nonce: "n", expiresAt: Date.now() + 60000, executorId: "e"
+    }).voucher;
+    s.failover();
+    checks.g8OldEpochVoucherRefusedAfterFailover =
+        s.verifyVoucher(v, { ...v }).ok === false;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");
