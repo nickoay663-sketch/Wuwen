@@ -34,7 +34,13 @@ class ExecutionLedger {
         return new ExecutionLedger(snapshot, options);
     }
 
-    bindSequencer(sequencer) { this.sequencer = sequencer; }
+    bindSequencer(sequencer) {
+        for (const a of this.authorizations.values()) {
+            if (a.degraded_unbound) return { ok: false, reason: "degraded-history-not-inheritable" };
+        }
+        this.sequencer = sequencer;
+        return { ok: true };
+    }
 
     // Sole execution entrance when bound: voucher verified against
     // current sequencer authority and caller identity, then committed.
@@ -43,11 +49,18 @@ class ExecutionLedger {
         const v = this.sequencer.verifyVoucher(voucher, { ...voucher }, callerIdentity);
         if (!v.ok) return v;
         this.#viaVoucher = true;
-        this.#viaVoucher = true;
         const c = this.consume({ id: voucher.authorizationId,
             intent: { intentDigest: voucher.intentDigest },
             domainId: voucher.domainId, target: voucher.target || null });
-        if (!c.ok && c.reason !== "already-consumed") { this.#viaVoucher = false; return c; }
+        if (!c.ok && c.reason === "already-consumed") {
+            const rec = c.record;
+            if (!rec || rec.degraded_unbound ||
+                rec.domain_id !== (voucher.domainId || null) ||
+                rec.target !== (voucher.target || null)) {
+                this.#viaVoucher = false;
+                return { ok: false, reason: "consumed-record-binding-mismatch" };
+            }
+        } else if (!c.ok) { this.#viaVoucher = false; return c; }
         try { return this.commitExecution(voucher.authorizationId, callerIdentity); }
         finally { this.#viaVoucher = false; }
     }
