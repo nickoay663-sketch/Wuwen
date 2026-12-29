@@ -42,7 +42,8 @@ export function digest(value) {
 
 class AuthorizationSequencer {
     #trustRootPublicKeyPem;
-    constructor(trustRootPublicKeyPem) {
+    constructor(trustRootPublicKeyPem, freshnessAnchor) {
+        this.freshnessAnchor = freshnessAnchor || null;
         this.#trustRootPublicKeyPem = trustRootPublicKeyPem || null;
         this.epoch = 1;
         this.seq = 0;
@@ -243,6 +244,7 @@ class AuthorizationSequencer {
         this.revokedSources.add(sourceId);
         this.revocationSeq = revocationSeq;
         this.revocationEvents = this.revocationEvents || [];
+        if (this.freshnessAnchor) this.freshnessAnchor.write(this.revocationSeq);
         this.revocationEvents.push({ sourceId, seq: this.revocationSeq,
             keyFingerprint: this.evidenceSources && this.evidenceSources.has(sourceId)
                 ? digest(this.evidenceSources.get(sourceId)) : null });
@@ -266,7 +268,11 @@ class AuthorizationSequencer {
             catch { ok = false; }
             if (!ok) return { ok: false, reason: "snapshot-not-authenticated" };
         }
-        if ((body.revocationSeq || 0) < (this.revocationSeq || 0)) {
+        const anchorSeq = this.freshnessAnchor ? this.freshnessAnchor.read() : null;
+        if (this.freshnessAnchor && anchorSeq === null) {
+            return { ok: false, reason: "freshness-anchor-unavailable" };
+        }
+        if ((body.revocationSeq || 0) < Math.max(this.revocationSeq || 0, anchorSeq || 0)) {
             return { ok: false, reason: "snapshot-rollback-refused" };
         }
         this.seenEvidenceNonces = new Set(body.seenEvidenceNonces || []);

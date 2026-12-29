@@ -478,6 +478,21 @@ const checks = {};
     checks.e43RollbackRefused = s.restoreEvidenceState(snap).ok === false;
 }
 
+// 44 external freshness anchor anti-rollback across restart
+{
+    let anchorValue = 8;
+    const anchor = { read: () => anchorValue, write: v => { anchorValue = v; } };
+    const { digest: dg } = await import("../runtime/AuthorizationSequencer.js");
+    const s = new AuthorizationSequencer(null, anchor);
+    const body = { seenEvidenceNonces: [], revokedSources: [], revocationSeq: 3, revocationEvents: [] };
+    const oldSnap = { ...body, digest: dg(body) };
+    checks.e44OldSnapshotRefusedAfterRestart =
+        s.restoreEvidenceState(oldSnap).ok === false;
+    const s2 = new AuthorizationSequencer(null, { read: () => null, write: () => {} });
+    checks.e44AnchorUnavailableRefused =
+        s2.restoreEvidenceState(oldSnap).ok === false;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");
