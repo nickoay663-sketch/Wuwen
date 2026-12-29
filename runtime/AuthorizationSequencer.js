@@ -293,6 +293,9 @@ class AuthorizationSequencer {
         if (anchorSeq === null) {
             return { ok: false, reason: "freshness-anchor-unavailable" };
         }
+        if (!Number.isSafeInteger(body.revocationSeq) || body.revocationSeq < 0) {
+            return { ok: false, reason: "snapshot-revocation-seq-invalid" };
+        }
         if (!Number.isSafeInteger(anchorSeq) || anchorSeq < 0) {
             return { ok: false, reason: "anchor-value-invalid" };
         }
