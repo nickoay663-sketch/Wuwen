@@ -403,6 +403,25 @@ const checks = {};
     checks.e38StateUnchangedAfterRefusal = s.query("e35").outcome === before;
 }
 
+// 41 registration negative attacks
+{
+    const { generateKeyPairSync, sign } = await import("node:crypto");
+    const root = generateKeyPairSync("ed25519");
+    const wrong = generateKeyPairSync("ed25519");
+    const src = generateKeyPairSync("ed25519");
+    const s = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }));
+    const pem = src.publicKey.export({ type: "spki", format: "pem" });
+    const canon0 = o => "{" + Object.keys(o).sort()
+        .map(k => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}";
+    const payload = { purpose: "evidence-source-registration", version: 1, sourceId: "bank", publicKeyPem: pem };
+    const wrongSig = sign(null, Buffer.from(canon0(payload)), wrong.privateKey).toString("base64");
+    checks.e41WrongRootRefused = s.registerEvidenceSource("bank", pem, wrongSig).ok === false;
+    const goodSig = sign(null, Buffer.from(canon0(payload)), root.privateKey).toString("base64");
+    checks.e41TamperedIdRefused = s.registerEvidenceSource("bank-evil", pem, goodSig).ok === false;
+    checks.e41InvalidInputRefused = s.registerEvidenceSource("", pem, goodSig).ok === false &&
+        s.registerEvidenceSource("x", "not-pem", goodSig).ok === false;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");

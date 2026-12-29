@@ -1,4 +1,4 @@
-import { createHash, verify as cryptoVerify } from "node:crypto";
+import { createHash, verify as cryptoVerify, createPublicKey } from "node:crypto";
 
 // AuthorizationSequencer: single linearizable sequence for red-action
 // authorization. Freeze, revoke, and approval consumption share one
@@ -207,6 +207,11 @@ class AuthorizationSequencer {
             !publicKeyPem.includes("BEGIN PUBLIC KEY")) {
             return { ok: false, reason: "invalid-registration-input" };
         }
+        try {
+            if (createPublicKey(publicKeyPem).asymmetricKeyType !== "ed25519") {
+                return { ok: false, reason: "key-type-not-ed25519" };
+            }
+        } catch { return { ok: false, reason: "unparseable-public-key" }; }
         if (!this.#trustRootPublicKeyPem) return { ok: false, reason: "no-trust-root-pinned" };
         this.evidenceSources = this.evidenceSources || new Map();
         if (this.evidenceSources.has(sourceId)) {
