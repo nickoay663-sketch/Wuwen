@@ -368,8 +368,11 @@ class AuthorizationSequencer {
         try {
             const ok = cryptoVerify(null, Buffer.from(canonical(rest)),
                 key, Buffer.from(signature, "base64"));
-            if (ok) this.#seenEvidenceNonces.add(nonceKey);
-            return ok;
+            if (!ok) return false;
+            const c = this.commit(this.#epoch, { type: "evidence-nonce-consumed", nonceKey });
+            if (!c.ok) return false;
+            this.#seenEvidenceNonces.add(nonceKey);
+            return true;
         } catch { return false; }
     }
 
