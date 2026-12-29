@@ -44,7 +44,27 @@ class ExecutionLedger {
         if (snapshot && snapshot.mode === "DEGRADED" && !degraded) {
             throw new Error("degraded-snapshot-cannot-restore-as-full");
         }
-        return new ExecutionLedger(snapshot, options);
+        const ledger = new ExecutionLedger(snapshot, options);
+        const v = ledger.validateHistoryClosure();
+        if (!v.ok) throw new Error("history-closure-invalid:" + v.reason);
+        return ledger;
+    }
+
+    validateHistoryClosure() {
+        for (const [k, a] of this.#authorizations) {
+            if (a.authorization_id !== k) return { ok: false, reason: "auth-id-mismatch" };
+        }
+        for (const [k, e] of this.#executions) {
+            if (e.execution_id !== k) return { ok: false, reason: "exec-id-mismatch" };
+            if (!this.#authorizations.has(e.authorization_id)) return { ok: false, reason: "exec-dangling-auth" };
+        }
+        for (const [k, ef] of this.#effects) {
+            if (!this.#executions.has(ef.execution_id)) return { ok: false, reason: "effect-dangling-exec" };
+        }
+        for (const ev of this.#effectEvents) {
+            if (!this.#executions.has(ev.execution_id)) return { ok: false, reason: "event-dangling-exec" };
+        }
+        return { ok: true };
     }
 
     bindSequencer(sequencer) {
