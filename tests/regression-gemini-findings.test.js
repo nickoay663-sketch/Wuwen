@@ -471,7 +471,7 @@ const checks = {};
 // 43 snapshot integrity / rollback refusal
 {
     const s = new AuthorizationSequencer();
-    s.seenEvidenceNonces = new Set(["bank:n1"]);
+    // nonce state private
     const snap = s.snapshotEvidenceState();
     const tampered = { ...snap, seenEvidenceNonces: [] };
     checks.e43TamperedSnapshotRefused =

@@ -58,8 +58,15 @@ class AuthorizationSequencer {
     get consumed() { return new Map(JSON.parse(JSON.stringify([...this.#consumed]))); }
     get revoked() { return new Set(this.#revoked); }
     get nonces() { return new Set(this.#nonces); }
+    #evidenceSources;
+    #revokedSources;
+    #revocationSeq;
+    #revocationEvents;
+    #seenEvidenceNonces;
+    #observations;
+    #freshnessAnchor;
     constructor(trustRootPublicKeyPem, freshnessAnchor) {
-        this.freshnessAnchor = freshnessAnchor || null;
+        this.#freshnessAnchor = freshnessAnchor || null;
         this.#trustRootPublicKeyPem = trustRootPublicKeyPem || null;
         this.#epoch = 1;
         this.#seq = 0;
@@ -87,7 +94,7 @@ class AuthorizationSequencer {
         const record = { seq: ++this.#seq, epoch, prevHash: prev ? prev.hash : null, ...entry };
         record.hash = digest(record);
         this.#log.push(record);
-        return { ok: true, record };
+        return { ok: true, record: JSON.parse(JSON.stringify(record)) };
     }
 
     freeze(epoch) {
@@ -230,8 +237,8 @@ class AuthorizationSequencer {
             }
         } catch { return { ok: false, reason: "unparseable-public-key" }; }
         if (!this.#trustRootPublicKeyPem) return { ok: false, reason: "no-trust-root-pinned" };
-        this.evidenceSources = this.evidenceSources || new Map();
-        if (this.evidenceSources.has(sourceId)) {
+        this.#evidenceSources = this.#evidenceSources || new Map();
+        if (this.#evidenceSources.has(sourceId)) {
             return { ok: false, reason: "source-already-registered-no-overwrite" };
         }
         const payload = canonical({ purpose: "evidence-source-registration", version: 1, sourceId, publicKeyPem });
@@ -241,14 +248,14 @@ class AuthorizationSequencer {
                 this.#trustRootPublicKeyPem, Buffer.from(rootSignatureB64 || "", "base64"));
         } catch { ok = false; }
         if (!ok) return { ok: false, reason: "registration-not-authorized-by-trust-root" };
-        this.evidenceSources.set(sourceId, publicKeyPem);
+        this.#evidenceSources.set(sourceId, publicKeyPem);
         return { ok: true };
     }
 
     revokeEvidenceSource(sourceId, rootSignatureB64, revocationSeq) {
         if (!this.#trustRootPublicKeyPem) return { ok: false, reason: "no-trust-root-pinned" };
-        const fingerprint = this.evidenceSources && this.evidenceSources.has(sourceId)
-            ? digest(this.evidenceSources.get(sourceId)) : null;
+        const fingerprint = this.#evidenceSources && this.#evidenceSources.has(sourceId)
+            ? digest(this.#evidenceSources.get(sourceId)) : null;
         const payload = canonical({ purpose: "evidence-source-revocation", version: 1,
             sourceId, keyFingerprint: fingerprint, revocationSeq });
         let ok = false;
@@ -256,37 +263,37 @@ class AuthorizationSequencer {
             this.#trustRootPublicKeyPem, Buffer.from(rootSignatureB64 || "", "base64")); }
         catch { ok = false; }
         if (!ok) return { ok: false, reason: "revocation-not-authorized" };
-        if (revocationSeq !== (this.revocationSeq || 0) + 1) {
+        if (revocationSeq !== (this.#revocationSeq || 0) + 1) {
             return { ok: false, reason: "revocation-seq-not-next" };
         }
-        if (!this.freshnessAnchor) return { ok: false, reason: "freshness-anchor-required" };
+        if (!this.#freshnessAnchor) return { ok: false, reason: "freshness-anchor-required" };
         // ANCHOR_COMMITTED before any committed-state mutation; on ambiguous
         // write error, read back the authoritative anchor to disambiguate.
-        if (this.freshnessAnchor) {
-            try { this.freshnessAnchor.write(revocationSeq); }
+        if (this.#freshnessAnchor) {
+            try { this.#freshnessAnchor.write(revocationSeq); }
             catch {
                 let readBack;
-                try { readBack = this.freshnessAnchor.read(); }
+                try { readBack = this.#freshnessAnchor.read(); }
                 catch { return { ok: false, reason: "anchor-state-unknown" }; }
                 if (readBack !== revocationSeq) {
                     return { ok: false, reason: "anchor-write-failed-revocation-not-committed" };
                 }
             }
         }
-        this.revokedSources = this.revokedSources || new Set();
-        this.revokedSources.add(sourceId);
-        this.revocationSeq = revocationSeq;
-        this.revocationEvents = this.revocationEvents || [];
-        this.revocationEvents.push({ sourceId, seq: revocationSeq,
+        this.#revokedSources = this.#revokedSources || new Set();
+        this.#revokedSources.add(sourceId);
+        this.#revocationSeq = revocationSeq;
+        this.#revocationEvents = this.#revocationEvents || [];
+        this.#revocationEvents.push({ sourceId, seq: revocationSeq,
             keyFingerprint: fingerprint, rootSignature: rootSignatureB64 });
         return { ok: true };
     }
 
     snapshotEvidenceState() {
-        const body = { seenEvidenceNonces: [...(this.seenEvidenceNonces || [])].sort(),
-            revokedSources: [...(this.revokedSources || [])].sort(),
-            revocationSeq: this.revocationSeq || 0,
-            revocationEvents: this.revocationEvents || [] };
+        const body = { seenEvidenceNonces: [...(this.#seenEvidenceNonces || [])].sort(),
+            revokedSources: [...(this.#revokedSources || [])].sort(),
+            revocationSeq: this.#revocationSeq || 0,
+            revocationEvents: this.#revocationEvents || [] };
         return { ...body, digest: digest(body) };
     }
     restoreEvidenceState(state, rootSignatureB64) {
@@ -302,9 +309,9 @@ class AuthorizationSequencer {
             catch { ok = false; }
             if (!ok) return { ok: false, reason: "snapshot-not-authenticated" };
         }
-        if (!this.freshnessAnchor) return { ok: false, reason: "freshness-anchor-required" };
+        if (!this.#freshnessAnchor) return { ok: false, reason: "freshness-anchor-required" };
         let anchorSeq;
-        try { anchorSeq = this.freshnessAnchor.read(); }
+        try { anchorSeq = this.#freshnessAnchor.read(); }
         catch { return { ok: false, reason: "anchor-state-unknown" }; }
         if (anchorSeq === null) {
             return { ok: false, reason: "freshness-anchor-unavailable" };
@@ -338,27 +345,27 @@ class AuthorizationSequencer {
         if (derived.size !== claimed.size || [...derived].some(x => !claimed.has(x))) {
             return { ok: false, reason: "revoked-set-events-inconsistent" };
         }
-        this.seenEvidenceNonces = new Set(body.seenEvidenceNonces || []);
-        this.revokedSources = new Set(body.revokedSources || []);
-        this.revocationSeq = body.revocationSeq || 0;
-        this.revocationEvents = body.revocationEvents || [];
+        this.#seenEvidenceNonces = new Set(body.seenEvidenceNonces || []);
+        this.#revokedSources = new Set(body.revokedSources || []);
+        this.#revocationSeq = body.revocationSeq || 0;
+        this.#revocationEvents = body.revocationEvents || [];
         return { ok: true };
     }
 
     verifyEvidenceSignature(evidence) {
-        if (this.revokedSources && this.revokedSources.has(evidence.source)) return false;
-        const key = this.evidenceSources && this.evidenceSources.get(evidence.source);
+        if (this.#revokedSources && this.#revokedSources.has(evidence.source)) return false;
+        const key = this.#evidenceSources && this.#evidenceSources.get(evidence.source);
         if (!key || !evidence.signature || !evidence.nonce ||
             !Number.isSafeInteger(evidence.issuedAt) ||
             Math.abs(Date.now() - evidence.issuedAt) > 300000) return false;
-        this.seenEvidenceNonces = this.seenEvidenceNonces || new Set();
+        this.#seenEvidenceNonces = this.#seenEvidenceNonces || new Set();
         const nonceKey = evidence.source + ":" + evidence.nonce;
-        if (this.seenEvidenceNonces.has(nonceKey)) return false;
+        if (this.#seenEvidenceNonces.has(nonceKey)) return false;
         const { signature, ...rest } = evidence;
         try {
             const ok = cryptoVerify(null, Buffer.from(canonical(rest)),
                 key, Buffer.from(signature, "base64"));
-            if (ok) this.seenEvidenceNonces.add(nonceKey);
+            if (ok) this.#seenEvidenceNonces.add(nonceKey);
             return ok;
         } catch { return false; }
     }
@@ -366,10 +373,10 @@ class AuthorizationSequencer {
     // Evidence Observation: receiving external evidence never mutates
     // authoritative outcome state, even while partitioned.
     observeEvidence(authorizationId, evidence) {
-        this.observations = this.observations || [];
+        this.#observations = this.#observations || [];
         const obs = { authorizationId, evidence: evidence || null,
             observedAtSeq: this.#seq, committed: false };
-        this.observations.push(obs);
+        this.#observations.push(obs);
         return { ok: true, observation: obs };
     }
 
