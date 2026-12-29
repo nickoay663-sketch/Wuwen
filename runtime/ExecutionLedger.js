@@ -9,8 +9,10 @@ import { digest } from "./AuthorizationSequencer.js";
 
 class ExecutionLedger {
     #viaVoucher = false;
+    #sequencer = null;
+    #allowUnboundDegraded = false;
     constructor(state, options) {
-        this.allowUnboundDegraded = !!(options && options.allowUnboundDegraded);
+        this.#allowUnboundDegraded = !!(options && options.allowUnboundDegraded);
         this.authorizations = new Map(state?.authorizations || []);
         this.executions = new Map(state?.executions || []);
         this.effects = new Map(state?.effects || []);
@@ -35,18 +37,30 @@ class ExecutionLedger {
     }
 
     bindSequencer(sequencer) {
-        for (const a of this.authorizations.values()) {
-            if (a.degraded_unbound) return { ok: false, reason: "degraded-history-not-inheritable" };
+        for (const [k, a] of this.authorizations) {
+            if (a.degraded_unbound || a.authorization_id !== k) return { ok: false, reason: "degraded-history-not-inheritable" };
         }
-        this.sequencer = sequencer;
+        for (const [k, e] of this.executions) {
+            if (e.degraded_unbound || e.execution_id !== k ||
+                !this.authorizations.has(e.authorization_id)) {
+                return { ok: false, reason: "degraded-history-not-inheritable" };
+            }
+        }
+        for (const ef of this.effects.values()) {
+            if (ef.degraded_unbound) return { ok: false, reason: "degraded-history-not-inheritable" };
+        }
+        for (const ev of this.effectEvents) {
+            if (ev.degraded_unbound) return { ok: false, reason: "degraded-history-not-inheritable" };
+        }
+        this.#sequencer = sequencer;
         return { ok: true };
     }
 
     // Sole execution entrance when bound: voucher verified against
     // current sequencer authority and caller identity, then committed.
     commitWithVoucher(voucher, callerIdentity) {
-        if (!this.sequencer) return { ok: false, reason: "sequencer-not-bound" };
-        const v = this.sequencer.verifyVoucher(voucher, { ...voucher }, callerIdentity);
+        if (!this.#sequencer) return { ok: false, reason: "sequencer-not-bound" };
+        const v = this.#sequencer.verifyVoucher(voucher, { ...voucher }, callerIdentity);
         if (!v.ok) return v;
         this.#viaVoucher = true;
         const c = this.consume({ id: voucher.authorizationId,
@@ -57,6 +71,7 @@ class ExecutionLedger {
             if (!rec || rec.degraded_unbound ||
                 rec.domain_id !== (voucher.domainId || null) ||
                 rec.target !== (voucher.target || null) ||
+                rec.authorization_id !== voucher.authorizationId ||
                 rec.consumer_identity !== callerIdentity ||
                 rec.authorization_digest !== digest({ intentDigest: voucher.intentDigest })) {
                 this.#viaVoucher = false;
@@ -68,8 +83,8 @@ class ExecutionLedger {
     }
 
     consume(authorization) {
-        if (!this.sequencer && !this.allowUnboundDegraded) return { ok: false, reason: "unbound-degraded-not-authorized" };
-        if (this.sequencer && !this.#viaVoucher) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
+        if (!this.#sequencer && !this.#allowUnboundDegraded) return { ok: false, reason: "unbound-degraded-not-authorized" };
+        if (this.#sequencer && !this.#viaVoucher) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
         const id = authorization.id;
         if (this.authorizations.has(id)) {
             return { ok: false, reason: "already-consumed", record: this.authorizations.get(id) };
@@ -81,17 +96,17 @@ class ExecutionLedger {
             consumer_identity: authorization.consumer || null,
             domain_id: authorization.domainId || null,
             target: authorization.target || null,
-            degraded_unbound: !this.sequencer
+            degraded_unbound: !this.#sequencer
         };
         this.authorizations.set(id, record);
         return { ok: true, record };
     }
 
     commitExecution(authorizationId, executorIdentity) {
-        if (!this.sequencer && !this.allowUnboundDegraded) {
+        if (!this.#sequencer && !this.#allowUnboundDegraded) {
             return { ok: false, reason: "unbound-degraded-not-authorized" };
         }
-        if (this.sequencer && !this.#viaVoucher) {
+        if (this.#sequencer && !this.#viaVoucher) {
             return { ok: false, reason: "direct-commit-bypasses-sequencer" };
         }
         if (!this.authorizations.has(authorizationId)) {
@@ -117,17 +132,17 @@ class ExecutionLedger {
         const e = this.executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
         const auth = this.authorizations.get(e.authorization_id);
-        if (this.sequencer && auth && auth.degraded_unbound) {
+        if (this.#sequencer && auth && auth.degraded_unbound) {
             return { ok: false, reason: "degraded-record-not-inheritable" };
         }
-        if (this.sequencer) {
+        if (this.#sequencer) {
             if (!voucher) return { ok: false, reason: "start-requires-voucher" };
             if (voucher.authorizationId !== e.authorization_id) {
                 return { ok: false, reason: "start-voucher-mismatch" };
             }
             // Recovery first: an already-committed start is a historical
             // fact; freeze/failover after it must not erase it.
-            const prior = this.sequencer.queryStartRecord(voucher.authorizationId);
+            const prior = this.#sequencer.queryStartRecord(voucher.authorizationId);
             if (prior) {
                 if (prior.voucherDigest === voucher.voucherDigest &&
                     prior.executorId === callerIdentity &&
@@ -137,7 +152,7 @@ class ExecutionLedger {
                     return { ok: false, reason: "start-recovery-binding-mismatch" };
                 }
             } else {
-                const v = this.sequencer.commitExecutionStart(voucher, callerIdentity, executionId);
+                const v = this.#sequencer.commitExecutionStart(voucher, callerIdentity, executionId);
                 if (!v.ok) return { ok: false, reason: "start-authority-invalid:" + v.reason };
                 e.start_record = v.startRecord;
             }
@@ -153,7 +168,7 @@ class ExecutionLedger {
         const e = this.executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
         const auth = this.authorizations.get(e.authorization_id);
-        if (this.sequencer && auth && auth.degraded_unbound) {
+        if (this.#sequencer && auth && auth.degraded_unbound) {
             return { ok: false, reason: "degraded-record-not-inheritable" };
         }
         const priorEvent = [...this.effectEvents].reverse()
