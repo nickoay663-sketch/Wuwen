@@ -302,7 +302,7 @@ const checks = {};
         l.startExecution(exB.execution_id, vA, "e1").ok === false &&
         s.query("e31a").outcome === "consumed-not-executed";
     const exA = l.status("e31a").execution;
-    s.commitExecutionStart(vA, "e1"); // crash window: authority committed, ledger not updated
+    s.commitExecutionStart(vA, "e1", "exec-e31a"); // crash window: authority committed, ledger not updated
     checks.e32RecoveryRebuildsStart =
         l.startExecution(exA.execution_id, vA, "e1").ok === true &&
         l.status("e31a").execution.execution_state === "STARTED";
