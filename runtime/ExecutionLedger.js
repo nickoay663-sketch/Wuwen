@@ -65,7 +65,8 @@ class ExecutionLedger {
             consumption_sequence: ++this.seq,
             consumer_identity: authorization.consumer || null,
             domain_id: authorization.domainId || null,
-            target: authorization.target || null
+            target: authorization.target || null,
+            degraded_unbound: !this.sequencer
         };
         this.authorizations.set(id, record);
         return { ok: true, record };
@@ -100,6 +101,10 @@ class ExecutionLedger {
     startExecution(executionId, voucher, callerIdentity) {
         const e = this.executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
+        const auth = this.authorizations.get(e.authorization_id);
+        if (this.sequencer && auth && auth.degraded_unbound) {
+            return { ok: false, reason: "degraded-record-not-inheritable" };
+        }
         if (this.sequencer) {
             if (!voucher) return { ok: false, reason: "start-requires-voucher" };
             if (voucher.authorizationId !== e.authorization_id) {
@@ -132,6 +137,10 @@ class ExecutionLedger {
     recordEffect(executionId, target, receipt) {
         const e = this.executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
+        const auth = this.authorizations.get(e.authorization_id);
+        if (this.sequencer && auth && auth.degraded_unbound) {
+            return { ok: false, reason: "degraded-record-not-inheritable" };
+        }
         const priorEvent = [...this.effectEvents].reverse()
             .find(x => x.execution_id === executionId);
         if (priorEvent && priorEvent.target !== target) {
