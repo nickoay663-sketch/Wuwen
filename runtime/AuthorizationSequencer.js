@@ -226,7 +226,10 @@ class AuthorizationSequencer {
             if (!evidence || typeof evidence !== "object" ||
                 evidence.authorizationId !== authorizationId ||
                 typeof evidence.source !== "string" || !evidence.source ||
-                evidence.source === c.voucher.executorId) {
+                evidence.source === c.voucher.executorId ||
+                !this.queryStartRecord(authorizationId) ||
+                evidence.executionId !== this.queryStartRecord(authorizationId).executionId ||
+                evidence.target !== c.voucher.target) {
                 return { ok: false, reason: "succeeded-requires-independent-bound-evidence" };
             }
         }

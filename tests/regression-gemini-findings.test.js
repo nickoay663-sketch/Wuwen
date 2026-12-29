@@ -358,7 +358,27 @@ const checks = {};
     checks.e34SelfEvidenceRefused = s.recordOutcome("e34", "succeeded",
         { authorizationId: "e34", source: "e1" }, s.epoch).ok === false;
     checks.e34IndependentEvidenceAccepted = s.recordOutcome("e34", "succeeded",
-        { authorizationId: "e34", source: "bank-api" }, s.epoch).ok === true;
+        { authorizationId: "e34", executionId: "exec-e34", target: "bank-A", source: "bank-api" }, s.epoch).ok === true;
+}
+
+// 35-38 E3 evidence binding to start record
+{
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, { id: "e35", intent: {}, domainId: "d1",
+        nonce: "n-e35", expiresAt: Date.now() + 60000, executorId: "e1",
+        target: "bank-A" }).voucher;
+    checks.e35NoStartSucceededRefused = s.recordOutcome("e35", "succeeded",
+        { authorizationId: "e35", executionId: "exec-e35", target: "bank-A", source: "bank-api" },
+        s.epoch).ok === false;
+    s.commitExecutionStart(v, "e1", "exec-e35");
+    const before = s.query("e35").outcome;
+    checks.e36ExecutionIdMismatchRefused = s.recordOutcome("e35", "succeeded",
+        { authorizationId: "e35", executionId: "exec-other", target: "bank-A", source: "bank-api" },
+        s.epoch).ok === false;
+    checks.e37TargetMismatchRefused = s.recordOutcome("e35", "succeeded",
+        { authorizationId: "e35", executionId: "exec-e35", target: "bank-evil", source: "bank-api" },
+        s.epoch).ok === false;
+    checks.e38StateUnchangedAfterRefusal = s.query("e35").outcome === before;
 }
 
 const passed = Object.values(checks).every(Boolean);
