@@ -39,9 +39,6 @@ class ExecutionLedger {
         if (snapshot && snapshot.mode === "DEGRADED" && !degraded) {
             throw new Error("degraded-snapshot-cannot-restore-as-full");
         }
-        if (snapshot && snapshot.mode === "FULL" && degraded) {
-            throw new Error("full-snapshot-cannot-restore-as-degraded");
-        }
         return new ExecutionLedger(snapshot, options);
     }
 
