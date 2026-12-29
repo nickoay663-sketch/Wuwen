@@ -42,54 +42,70 @@ export function digest(value) {
 
 class AuthorizationSequencer {
     #trustRootPublicKeyPem;
+    #epoch;
+    get epoch() { return Array.isArray(this.#epoch)||this.#epoch instanceof Map||this.#epoch instanceof Set ? JSON.parse(JSON.stringify(this.#epoch instanceof Map?[...this.#epoch]:this.#epoch instanceof Set?[...this.#epoch]:this.#epoch)) : this.#epoch; }
+    #seq;
+    get seq() { return Array.isArray(this.#seq)||this.#seq instanceof Map||this.#seq instanceof Set ? JSON.parse(JSON.stringify(this.#seq instanceof Map?[...this.#seq]:this.#seq instanceof Set?[...this.#seq]:this.#seq)) : this.#seq; }
+    #log;
+    get log() { return Array.isArray(this.#log)||this.#log instanceof Map||this.#log instanceof Set ? JSON.parse(JSON.stringify(this.#log instanceof Map?[...this.#log]:this.#log instanceof Set?[...this.#log]:this.#log)) : this.#log; }
+    #consumed;
+    get consumed() { return Array.isArray(this.#consumed)||this.#consumed instanceof Map||this.#consumed instanceof Set ? JSON.parse(JSON.stringify(this.#consumed instanceof Map?[...this.#consumed]:this.#consumed instanceof Set?[...this.#consumed]:this.#consumed)) : this.#consumed; }
+    #frozen;
+    get frozen() { return Array.isArray(this.#frozen)||this.#frozen instanceof Map||this.#frozen instanceof Set ? JSON.parse(JSON.stringify(this.#frozen instanceof Map?[...this.#frozen]:this.#frozen instanceof Set?[...this.#frozen]:this.#frozen)) : this.#frozen; }
+    #revoked;
+    get revoked() { return Array.isArray(this.#revoked)||this.#revoked instanceof Map||this.#revoked instanceof Set ? JSON.parse(JSON.stringify(this.#revoked instanceof Map?[...this.#revoked]:this.#revoked instanceof Set?[...this.#revoked]:this.#revoked)) : this.#revoked; }
+    #nonces;
+    get nonces() { return Array.isArray(this.#nonces)||this.#nonces instanceof Map||this.#nonces instanceof Set ? JSON.parse(JSON.stringify(this.#nonces instanceof Map?[...this.#nonces]:this.#nonces instanceof Set?[...this.#nonces]:this.#nonces)) : this.#nonces; }
+    #reachable;
+    get reachable() { return Array.isArray(this.#reachable)||this.#reachable instanceof Map||this.#reachable instanceof Set ? JSON.parse(JSON.stringify(this.#reachable instanceof Map?[...this.#reachable]:this.#reachable instanceof Set?[...this.#reachable]:this.#reachable)) : this.#reachable; }
     constructor(trustRootPublicKeyPem, freshnessAnchor) {
         this.freshnessAnchor = freshnessAnchor || null;
         this.#trustRootPublicKeyPem = trustRootPublicKeyPem || null;
-        this.epoch = 1;
-        this.seq = 0;
-        this.log = [];
-        this.consumed = new Map(); // authorizationId -> record
-        this.frozen = false;
-        this.revoked = new Set();
-        this.nonces = new Set();
-        this.reachable = true;
+        this.#epoch = 1;
+        this.#seq = 0;
+        this.#log = [];
+        this.#consumed = new Map(); // authorizationId -> record
+        this.#frozen = false;
+        this.#revoked = new Set();
+        this.#nonces = new Set();
+        this.#reachable = true;
     }
 
     // Failover: new master takes a higher epoch. Old epoch commits
     // are rejected from this point, even if the old master still runs.
     failover() {
-        this.epoch += 1;
-        return this.epoch;
+        this.#epoch += 1;
+        return this.#epoch;
     }
 
-    setReachable(v) { this.reachable = v; }
+    setReachable(v) { this.#reachable = v; }
 
     commit(epoch, entry) {
-        if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
-        if (epoch !== this.epoch) return { ok: false, reason: "stale-epoch-fenced" };
-        const prev = this.log[this.log.length - 1];
-        const record = { seq: ++this.seq, epoch, prevHash: prev ? prev.hash : null, ...entry };
+        if (!this.#reachable) return { ok: false, reason: "sequencer-unreachable" };
+        if (epoch !== this.#epoch) return { ok: false, reason: "stale-epoch-fenced" };
+        const prev = this.#log[this.#log.length - 1];
+        const record = { seq: ++this.#seq, epoch, prevHash: prev ? prev.hash : null, ...entry };
         record.hash = digest(record);
-        this.log.push(record);
+        this.#log.push(record);
         return { ok: true, record };
     }
 
     freeze(epoch) {
         const r = this.commit(epoch, { type: "freeze" });
-        if (r.ok) this.frozen = true;
+        if (r.ok) this.#frozen = true;
         return r;
     }
 
     revoke(epoch, authorizationId) {
         const r = this.commit(epoch, { type: "revoke", authorizationId });
-        if (r.ok) this.revoked.add(authorizationId);
+        if (r.ok) this.#revoked.add(authorizationId);
         return r;
     }
 
     // Atomic check-and-consume in the single sequence.
     consume(epoch, authorization) {
-        if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
-        if (epoch !== this.epoch) return { ok: false, reason: "stale-epoch-fenced" };
+        if (!this.#reachable) return { ok: false, reason: "sequencer-unreachable" };
+        if (epoch !== this.#epoch) return { ok: false, reason: "stale-epoch-fenced" };
         const id = authorization && authorization.id;
         if (!id) return { ok: false, reason: "missing-authorization-id" };
         if (typeof authorization.nonce !== "string" || !authorization.nonce ||
@@ -99,14 +115,14 @@ class AuthorizationSequencer {
             authorization.expiresAt <= Date.now()) {
             return { ok: false, reason: "voucher-required-field-missing-or-invalid" };
         }
-        if (this.nonces.has(authorization.nonce)) {
+        if (this.#nonces.has(authorization.nonce)) {
             return { ok: false, reason: "nonce-reused" };
         }
-        if (this.consumed.has(id)) {
-            return { ok: false, reason: "already-consumed", prior: this.consumed.get(id) };
+        if (this.#consumed.has(id)) {
+            return { ok: false, reason: "already-consumed", prior: this.#consumed.get(id) };
         }
-        if (this.frozen) return { ok: false, reason: "frozen" };
-        if (this.revoked.has(id)) return { ok: false, reason: "revoked" };
+        if (this.#frozen) return { ok: false, reason: "frozen" };
+        if (this.#revoked.has(id)) return { ok: false, reason: "revoked" };
         const r = this.commit(epoch, {
             type: "consume",
             authorizationId: id,
@@ -125,8 +141,8 @@ class AuthorizationSequencer {
             target: authorization.target || null
         };
         voucher.voucherDigest = digest(voucher);
-        this.nonces.add(authorization.nonce);
-        this.consumed.set(id, { record: r.record, voucher, outcome: "consumed-not-executed" });
+        this.#nonces.add(authorization.nonce);
+        this.#consumed.set(id, { record: r.record, voucher, outcome: "consumed-not-executed" });
         return { ok: true, voucher: { ...voucher } };
     }
 
@@ -139,7 +155,7 @@ class AuthorizationSequencer {
         }
         const { voucherDigest, ...rest } = voucher;
         if (digest(rest) !== voucherDigest) return { ok: false, reason: "digest-mismatch" };
-        const prior = this.consumed.get(voucher.authorizationId);
+        const prior = this.#consumed.get(voucher.authorizationId);
         if (!prior) return { ok: false, reason: "not-consumed" };
         // Authenticity: voucher must equal the stored issued voucher.
         // A self-consistent digest proves nothing about the issuer.
@@ -148,14 +164,14 @@ class AuthorizationSequencer {
         }
         // Partition: execution entrance fails closed when sequencer
         // authority cannot be confirmed online.
-        if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
+        if (!this.#reachable) return { ok: false, reason: "sequencer-unreachable" };
         // Freeze supersedes unstarted execution authority (governance
         // decision A): consumption is not permanent execution right.
-        if (this.frozen) return { ok: false, reason: "frozen-unstarted-voucher-invalid" };
+        if (this.#frozen) return { ok: false, reason: "frozen-unstarted-voucher-invalid" };
         // Authority transfer supersedes unstarted vouchers: an old-epoch
         // voucher must not execute after failover; re-authorization required.
-        if (voucher.epoch !== this.epoch) return { ok: false, reason: "stale-epoch-voucher-invalid" };
-        if (this.revoked.has(voucher.authorizationId)) return { ok: false, reason: "revoked" };
+        if (voucher.epoch !== this.#epoch) return { ok: false, reason: "stale-epoch-voucher-invalid" };
+        if (this.#revoked.has(voucher.authorizationId)) return { ok: false, reason: "revoked" };
         if (!Number.isSafeInteger(voucher.expiresAt) || Date.now() > voucher.expiresAt) {
             return { ok: false, reason: "voucher-expired-or-invalid" };
         }
@@ -166,7 +182,7 @@ class AuthorizationSequencer {
     }
 
     query(authorizationId) {
-        const c = this.consumed.get(authorizationId); return c ? JSON.parse(JSON.stringify(c)) : null;
+        const c = this.#consumed.get(authorizationId); return c ? JSON.parse(JSON.stringify(c)) : null;
     }
 
     // Authoritative execution-start: competes in same sequence as
@@ -175,11 +191,11 @@ class AuthorizationSequencer {
     commitExecutionStart(voucher, callerIdentity, executionId) {
         const v = this.verifyVoucher(voucher, { ...voucher }, callerIdentity);
         if (!v.ok) return v;
-        const c = this.consumed.get(voucher.authorizationId);
+        const c = this.#consumed.get(voucher.authorizationId);
         if (c.outcome !== "consumed-not-executed") {
             return { ok: false, reason: "start-state-invalid", state: c.outcome };
         }
-        const r = this.commit(this.epoch, { type: "execution-start",
+        const r = this.commit(this.#epoch, { type: "execution-start",
             executionId: executionId || null,
             authorizationId: voucher.authorizationId,
             intentDigest: voucher.intentDigest, target: voucher.target,
@@ -192,7 +208,7 @@ class AuthorizationSequencer {
     }
 
     queryStartRecord(authorizationId) {
-        const r = this.log.find(x => x.type === "execution-start" &&
+        const r = this.#log.find(x => x.type === "execution-start" &&
             x.authorizationId === authorizationId);
         return r ? { ...r } : null;
     }
@@ -352,18 +368,18 @@ class AuthorizationSequencer {
     observeEvidence(authorizationId, evidence) {
         this.observations = this.observations || [];
         const obs = { authorizationId, evidence: evidence || null,
-            observedAtSeq: this.seq, committed: false };
+            observedAtSeq: this.#seq, committed: false };
         this.observations.push(obs);
         return { ok: true, observation: obs };
     }
 
     // Outcome Commitment: only current authority may commit.
     recordOutcome(authorizationId, outcome, evidence, epoch) {
-        if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
-        if (epoch === undefined || epoch !== this.epoch) {
+        if (!this.#reachable) return { ok: false, reason: "sequencer-unreachable" };
+        if (epoch === undefined || epoch !== this.#epoch) {
             return { ok: false, reason: "stale-epoch-fenced" };
         }
-        const c = this.consumed.get(authorizationId);
+        const c = this.#consumed.get(authorizationId);
         if (!c) return { ok: false, reason: "not-consumed" };
         const legal = {
             "consumed-not-executed": ["unknown", "failed"],

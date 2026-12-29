@@ -45,7 +45,7 @@ const checks = {};
     }).voucher;
     s.freeze(s.epoch);
     checks.g3FrozenVoucherInvalid = s.verifyVoucher(v, { ...v }).ok === false;
-    s.revoked.add("g3");
+    s.revoke(s.epoch, "g3");
     checks.g3RevokedInvalid = s.verifyVoucher(v, { ...v }).ok === false;
 }
 // 4 dual-ledger window: consumed in sequencer, crash before execution
