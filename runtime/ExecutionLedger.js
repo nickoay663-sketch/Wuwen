@@ -42,8 +42,7 @@ class ExecutionLedger {
 
     static restore(snapshot, options) {
         const degraded = !!(options && options.allowUnboundDegraded);
-        if (snapshot && snapshot.mode !== undefined &&
-            !["FULL", "DEGRADED", "UNBOUND"].includes(snapshot.mode)) {
+        if (snapshot && !["FULL", "DEGRADED", "UNBOUND"].includes(snapshot.mode)) {
             throw new Error("snapshot-mode-unknown");
         }
         if (snapshot && snapshot.mode === "DEGRADED" && !degraded) {
