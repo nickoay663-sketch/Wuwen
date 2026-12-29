@@ -91,7 +91,10 @@ class AuthorizationSequencer {
         if (!this.#reachable) return { ok: false, reason: "sequencer-unreachable" };
         if (epoch !== this.#epoch) return { ok: false, reason: "stale-epoch-fenced" };
         const prev = this.#log[this.#log.length - 1];
-        const record = { seq: ++this.#seq, epoch, prevHash: prev ? prev.hash : null, ...entry };
+        if (entry && ["seq","epoch","prevHash","hash"].some(k => k in entry)) {
+            return { ok: false, reason: "reserved-field-in-entry" };
+        }
+        const record = { ...JSON.parse(JSON.stringify(entry || {})), seq: ++this.#seq, epoch, prevHash: prev ? prev.hash : null };
         record.hash = digest(record);
         this.#log.push(record);
         return { ok: true, record: JSON.parse(JSON.stringify(record)) };
@@ -126,7 +129,7 @@ class AuthorizationSequencer {
             return { ok: false, reason: "nonce-reused" };
         }
         if (this.#consumed.has(id)) {
-            return { ok: false, reason: "already-consumed", prior: this.#consumed.get(id) };
+            return { ok: false, reason: "already-consumed", prior: JSON.parse(JSON.stringify(this.#consumed.get(id))) };
         }
         if (this.#frozen) return { ok: false, reason: "frozen" };
         if (this.#revoked.has(id)) return { ok: false, reason: "revoked" };
@@ -377,7 +380,7 @@ class AuthorizationSequencer {
         const obs = { authorizationId, evidence: evidence || null,
             observedAtSeq: this.#seq, committed: false };
         this.#observations.push(obs);
-        return { ok: true, observation: obs };
+        return { ok: true, observation: JSON.parse(JSON.stringify(obs)) };
     }
 
     // Outcome Commitment: only current authority may commit.
@@ -415,7 +418,7 @@ class AuthorizationSequencer {
         c.outcomeEvents = c.outcomeEvents || [];
         c.outcomeEvents.push({ outcome, evidence: evidence || null, seq: committed.record.seq });
         c.outcome = outcome;
-        return { ok: true, outcome, history: c.outcomeEvents };
+        return JSON.parse(JSON.stringify({ ok: true, outcome, history: c.outcomeEvents }));
     }
 }
 
