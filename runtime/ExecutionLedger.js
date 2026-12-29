@@ -105,13 +105,14 @@ class ExecutionLedger {
             const prior = this.sequencer.queryStartRecord(voucher.authorizationId);
             if (prior) {
                 if (prior.voucherDigest === voucher.voucherDigest &&
-                    prior.executorId === callerIdentity) {
+                    prior.executorId === callerIdentity &&
+                    prior.executionId === executionId) {
                     e.start_record = prior;
                 } else {
                     return { ok: false, reason: "start-recovery-binding-mismatch" };
                 }
             } else {
-                const v = this.sequencer.commitExecutionStart(voucher, callerIdentity);
+                const v = this.sequencer.commitExecutionStart(voucher, callerIdentity, executionId);
                 if (!v.ok) return { ok: false, reason: "start-authority-invalid:" + v.reason };
                 e.start_record = v.startRecord;
             }

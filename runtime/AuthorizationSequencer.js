@@ -169,7 +169,7 @@ class AuthorizationSequencer {
     // Authoritative execution-start: competes in same sequence as
     // freeze/revoke/epoch change. Only a committed start record
     // authorizes the ledger to enter STARTED.
-    commitExecutionStart(voucher, callerIdentity) {
+    commitExecutionStart(voucher, callerIdentity, executionId) {
         const v = this.verifyVoucher(voucher, { ...voucher }, callerIdentity);
         if (!v.ok) return v;
         const c = this.consumed.get(voucher.authorizationId);
@@ -177,6 +177,7 @@ class AuthorizationSequencer {
             return { ok: false, reason: "start-state-invalid", state: c.outcome };
         }
         const r = this.commit(this.epoch, { type: "execution-start",
+            executionId: executionId || null,
             authorizationId: voucher.authorizationId,
             intentDigest: voucher.intentDigest, target: voucher.target,
             executorId: voucher.executorId, voucherDigest: voucher.voucherDigest });

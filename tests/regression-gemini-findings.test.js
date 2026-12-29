@@ -318,7 +318,7 @@ const checks = {};
     let l = new ExecutionLedger(); l.bindSequencer(s);
     l.commitWithVoucher(v, "e1");
     const snap = l.snapshot();
-    s.commitExecutionStart(v, "e1");
+    s.commitExecutionStart(v, "e1", "exec-e32b");
     s.freeze(s.epoch);
     l = ExecutionLedger.restore(snap); l.bindSequencer(s);
     const ex = l.status("e32b").execution;
@@ -327,6 +327,23 @@ const checks = {};
         l.startExecution(ex.execution_id, v, "e1").ok === true &&
         l.status("e32b").execution.execution_state === "STARTED" &&
         s.log.filter(x => x.type === "execution-start").length === startsBefore;
+}
+
+// 33 E2 executionId unique binding
+{
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, { id: "e33", intent: {}, domainId: "d1",
+        nonce: "n-e33", expiresAt: Date.now() + 60000, executorId: "e1",
+        target: "bank-A" }).voucher;
+    const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
+    const l = new ExecutionLedger(); l.bindSequencer(s);
+    l.commitWithVoucher(v, "e1");
+    const ex = l.status("e33").execution;
+    l.startExecution(ex.execution_id, v, "e1");
+    l.executions.set("exec-e33-clone", { execution_id: "exec-e33-clone",
+        authorization_id: "e33", executor_identity: "e1", execution_state: "COMMITTED" });
+    checks.e33SecondExecutionCannotClaimStart =
+        l.startExecution("exec-e33-clone", v, "e1").ok === false;
 }
 
 const passed = Object.values(checks).every(Boolean);
