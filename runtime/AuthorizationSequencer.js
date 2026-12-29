@@ -166,6 +166,17 @@ class AuthorizationSequencer {
         return this.consumed.get(authorizationId) || null;
     }
 
+    // Evidence Observation: receiving external evidence never mutates
+    // authoritative outcome state, even while partitioned.
+    observeEvidence(authorizationId, evidence) {
+        this.observations = this.observations || [];
+        const obs = { authorizationId, evidence: evidence || null,
+            observedAtSeq: this.seq, committed: false };
+        this.observations.push(obs);
+        return { ok: true, observation: obs };
+    }
+
+    // Outcome Commitment: only current authority may commit.
     recordOutcome(authorizationId, outcome, evidence, epoch) {
         if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
         if (epoch !== undefined && epoch !== this.epoch) {

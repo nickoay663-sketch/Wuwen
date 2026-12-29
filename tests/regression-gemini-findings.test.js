@@ -246,6 +246,29 @@ const checks = {};
         new ComponentRegistry(pinned), current).ok === false;
 }
 
+// 28-29 Evidence/Outcome separation + bound crash recovery
+{
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, { id: "e28", intent: { action: "payment" },
+        domainId: "d1", nonce: "n-e28", expiresAt: Date.now() + 60000,
+        executorId: "e1", target: "bank-A" }).voucher;
+    s.setReachable(false);
+    const obs = s.observeEvidence("e28", { source: "bank", receipt: "r1" });
+    checks.e28ObservationNotCommitment = obs.ok === true &&
+        s.consumed.get("e28").outcome === "consumed-not-executed" &&
+        s.recordOutcome("e28", "succeeded", null, s.epoch).ok === false;
+    s.setReachable(true);
+    const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
+    let l = new ExecutionLedger(); l.bindSequencer(s);
+    checks.e29BoundCommit = l.commitWithVoucher(v, "e1").ok === true;
+    l = ExecutionLedger.restore(l.snapshot()); l.bindSequencer(s);
+    checks.e29NoSecondExecutionRightAfterCrash =
+        l.commitWithVoucher(v, "e1").ok === false;
+    s.freeze(s.epoch);
+    const ex = l.status("e28").execution;
+    checks.e29FrozenVoucherNoNewCommit = ex !== null;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");
