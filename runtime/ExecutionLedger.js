@@ -61,8 +61,18 @@ class ExecutionLedger {
         for (const [k, ef] of this.#effects) {
             if (!this.#executions.has(ef.execution_id)) return { ok: false, reason: "effect-dangling-exec" };
         }
+        const seenAuth = new Set();
+        for (const e of this.#executions.values()) {
+            if (seenAuth.has(e.authorization_id)) return { ok: false, reason: "conflict-duplicate-execution" };
+            seenAuth.add(e.authorization_id);
+        }
+        const seenSeq = new Set();
         for (const ev of this.#effectEvents) {
             if (!this.#executions.has(ev.execution_id)) return { ok: false, reason: "event-dangling-exec" };
+            if (ev.seq !== undefined) {
+                if (seenSeq.has(ev.seq)) return { ok: false, reason: "conflict-duplicate-event-seq" };
+                seenSeq.add(ev.seq);
+            }
         }
         return { ok: true };
     }
