@@ -96,6 +96,56 @@ const checks = {};
         s.verifyVoucher(v, { ...v }).ok === false;
 }
 
+// 9-13 Round-2 known entries (user source review 2026-12-29)
+{
+    const { createHash } = await import("node:crypto");
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, { id: "g9", intent: { action: "payment" },
+        domainId: "d1", nonce: "n", expiresAt: Date.now() + 60000, executorId: "e1" }).voucher;
+    const forged = { ...v, executorId: "evil", domainId: "d9" };
+    delete forged.voucherDigest;
+    forged.voucherDigest = createHash("sha256")
+        .update(JSON.stringify(forged, Object.keys(forged).sort())).digest("hex");
+    checks.g9ForgedVoucherRefused = s.verifyVoucher(forged, { ...forged }).ok === false;
+    s.setReachable(false);
+    checks.g10PartitionVerifyRefused = s.verifyVoucher(v, { ...v }).ok === false;
+    s.setReachable(true);
+}
+{
+    const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
+    const l = new ExecutionLedger();
+    l.consume({ id: "g11", intent: {}, domainId: "d1" });
+    const ex = l.commitExecution("g11", "e").record;
+    checks.g11EffectBeforeStartRefused =
+        l.recordEffect(ex.execution_id, "t", "r").ok === false;
+    l.startExecution(ex.execution_id);
+    l.recordEffect(ex.execution_id, "t", null);
+    l.recordEffect(ex.execution_id, "t", "receipt-1");
+    const st = l.status("g11");
+    checks.g11ProjectionConsistent = st.effect.effect_state === "CONFIRMED" &&
+        st.execution.execution_state === "SUCCEEDED" && l.effectEvents.length === 2;
+}
+{
+    const { comparePolicies, verifyComparisonResult, ComponentRegistry, COMPONENTS } =
+        await import("../runtime/PolicyComparator.js");
+    const a = { permits: [{ action: "a|b", resource: "c", subject: "d" }] };
+    const b = { permits: [{ action: "a", resource: "b|c", subject: "d" }] };
+    checks.g12NoTupleCollision = comparePolicies(a, b).result !== "EQUAL";
+    const oldP = { permits: [{ action: "read", resource: "r1", subject: "u" },
+                              { action: "write", resource: "r2", subject: "u" }] };
+    const newP = { permits: [{ action: "read", resource: "r1", subject: "u" },
+                              { action: "admin", resource: "r3", subject: "u" }] };
+    const mixed = comparePolicies(oldP, newP);
+    const pinned = {}; const current = {};
+    for (const c of COMPONENTS) { pinned[c] = "d-" + c; current[c] = "d-" + c; }
+    const reg = new ComponentRegistry(pinned);
+    const expected = { oldDigest: mixed.oldDigest, newDigest: mixed.newDigest,
+        comparatorVersion: mixed.comparatorVersion, oldPolicy: oldP, newPolicy: newP };
+    checks.g13HandlingDowngradeRefused = mixed.result === "MIXED" &&
+        verifyComparisonResult({ ...mixed, handling: "tightening-process" },
+            expected, reg, current).ok === false;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");

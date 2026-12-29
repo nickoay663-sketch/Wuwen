@@ -81,6 +81,9 @@ class ExecutionLedger {
     recordEffect(executionId, target, receipt) {
         const e = this.executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
+        if (e.execution_state !== "STARTED" && e.execution_state !== "RESULT_UNKNOWN") {
+            return { ok: false, reason: "effect-before-start", state: e.execution_state };
+        }
         // Append-only: new evidence is a new event; history is never
         // overwritten. Current state is derived, originals retained.
         const event = {
@@ -92,14 +95,13 @@ class ExecutionLedger {
             external_receipt: receipt || null
         };
         this.effectEvents.push(event);
-        const existing = this.effects.get("effect-" + executionId);
-        if (!existing) {
-            this.effects.set("effect-" + executionId, {
-                effect_id: "effect-" + executionId, execution_id: executionId,
-                target, effect_digest: event.effect_digest,
-                effect_state: event.effect_state, external_receipt: event.external_receipt
-            });
-        }
+        // Current-state projection derives deterministically from the
+        // latest event; history events themselves are never rewritten.
+        this.effects.set("effect-" + executionId, {
+            effect_id: "effect-" + executionId, execution_id: executionId,
+            target, effect_digest: event.effect_digest,
+            effect_state: event.effect_state, external_receipt: event.external_receipt
+        });
         // Derived state: CONFIRMED only upgrades UNKNOWN via new event,
         // never rewrites the original UNKNOWN event.
         if (e.execution_state !== "SUCCEEDED") {

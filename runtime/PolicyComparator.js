@@ -19,7 +19,7 @@ function normalizePolicy(policy) {
         if (!p || typeof p.action !== "string" ||
             typeof p.resource !== "string" ||
             typeof p.subject !== "string") return null;
-        return p.action + "|" + p.resource + "|" + p.subject;
+        return JSON.stringify([p.action, p.resource, p.subject]);
     });
     if (tuples.includes(null)) return null;
     return [...new Set(tuples)].sort();
@@ -94,5 +94,8 @@ export function verifyComparisonResult(result, expected, registry, currentCompon
     if (recomputed.result !== result.result) {
         return { ok: false, reason: "result-label-mismatch" };
     }
-    return { ok: true, result: result.result, handling: result.handling };
+    if (recomputed.handling !== result.handling) {
+        return { ok: false, reason: "handling-downgrade" };
+    }
+    return { ok: true, result: result.result, handling: recomputed.handling };
 }

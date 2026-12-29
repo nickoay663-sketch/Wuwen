@@ -109,6 +109,14 @@ class AuthorizationSequencer {
         if (digest(rest) !== voucherDigest) return { ok: false, reason: "digest-mismatch" };
         const prior = this.consumed.get(voucher.authorizationId);
         if (!prior) return { ok: false, reason: "not-consumed" };
+        // Authenticity: voucher must equal the stored issued voucher.
+        // A self-consistent digest proves nothing about the issuer.
+        if (!prior.voucher || prior.voucher.voucherDigest !== voucherDigest) {
+            return { ok: false, reason: "voucher-not-issued-by-sequencer" };
+        }
+        // Partition: execution entrance fails closed when sequencer
+        // authority cannot be confirmed online.
+        if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
         // Freeze supersedes unstarted execution authority (governance
         // decision A): consumption is not permanent execution right.
         if (this.frozen) return { ok: false, reason: "frozen-unstarted-voucher-invalid" };
