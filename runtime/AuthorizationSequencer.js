@@ -238,16 +238,30 @@ class AuthorizationSequencer {
         if (!ok) return { ok: false, reason: "revocation-not-authorized" };
         this.revokedSources = this.revokedSources || new Set();
         this.revokedSources.add(sourceId);
+        this.revocationSeq = (this.revocationSeq || 0) + 1;
+        this.revocationEvents = this.revocationEvents || [];
+        this.revocationEvents.push({ sourceId, seq: this.revocationSeq,
+            keyFingerprint: this.evidenceSources && this.evidenceSources.has(sourceId)
+                ? digest(this.evidenceSources.get(sourceId)) : null });
         return { ok: true };
     }
 
     snapshotEvidenceState() {
-        return { seenEvidenceNonces: [...(this.seenEvidenceNonces || [])],
-                 revokedSources: [...(this.revokedSources || [])] };
+        const body = { seenEvidenceNonces: [...(this.seenEvidenceNonces || [])].sort(),
+            revokedSources: [...(this.revokedSources || [])].sort(),
+            revocationSeq: this.revocationSeq || 0 };
+        return { ...body, digest: digest(body) };
     }
     restoreEvidenceState(state) {
-        this.seenEvidenceNonces = new Set(state.seenEvidenceNonces || []);
-        this.revokedSources = new Set(state.revokedSources || []);
+        const { digest: d, ...body } = state || {};
+        if (!d || digest(body) !== d) return { ok: false, reason: "snapshot-integrity-failed" };
+        if ((body.revocationSeq || 0) < (this.revocationSeq || 0)) {
+            return { ok: false, reason: "snapshot-rollback-refused" };
+        }
+        this.seenEvidenceNonces = new Set(body.seenEvidenceNonces || []);
+        this.revokedSources = new Set(body.revokedSources || []);
+        this.revocationSeq = body.revocationSeq || 0;
+        return { ok: true };
     }
 
     verifyEvidenceSignature(evidence) {

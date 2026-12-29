@@ -455,6 +455,18 @@ const checks = {};
     checks.e42RevokedSourceRefused = s.verifyEvidenceSignature(ev2) === false;
 }
 
+// 43 snapshot integrity / rollback refusal
+{
+    const s = new AuthorizationSequencer();
+    s.seenEvidenceNonces = new Set(["bank:n1"]);
+    const snap = s.snapshotEvidenceState();
+    const tampered = { ...snap, seenEvidenceNonces: [] };
+    checks.e43TamperedSnapshotRefused =
+        s.restoreEvidenceState(tampered).ok === false;
+    s.revocationSeq = 5;
+    checks.e43RollbackRefused = s.restoreEvidenceState(snap).ok === false;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");
