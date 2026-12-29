@@ -47,17 +47,17 @@ class AuthorizationSequencer {
     #seq;
     get seq() { return Array.isArray(this.#seq)||this.#seq instanceof Map||this.#seq instanceof Set ? JSON.parse(JSON.stringify(this.#seq instanceof Map?[...this.#seq]:this.#seq instanceof Set?[...this.#seq]:this.#seq)) : this.#seq; }
     #log;
-    get log() { return Array.isArray(this.#log)||this.#log instanceof Map||this.#log instanceof Set ? JSON.parse(JSON.stringify(this.#log instanceof Map?[...this.#log]:this.#log instanceof Set?[...this.#log]:this.#log)) : this.#log; }
     #consumed;
-    get consumed() { return Array.isArray(this.#consumed)||this.#consumed instanceof Map||this.#consumed instanceof Set ? JSON.parse(JSON.stringify(this.#consumed instanceof Map?[...this.#consumed]:this.#consumed instanceof Set?[...this.#consumed]:this.#consumed)) : this.#consumed; }
     #frozen;
     get frozen() { return Array.isArray(this.#frozen)||this.#frozen instanceof Map||this.#frozen instanceof Set ? JSON.parse(JSON.stringify(this.#frozen instanceof Map?[...this.#frozen]:this.#frozen instanceof Set?[...this.#frozen]:this.#frozen)) : this.#frozen; }
     #revoked;
-    get revoked() { return Array.isArray(this.#revoked)||this.#revoked instanceof Map||this.#revoked instanceof Set ? JSON.parse(JSON.stringify(this.#revoked instanceof Map?[...this.#revoked]:this.#revoked instanceof Set?[...this.#revoked]:this.#revoked)) : this.#revoked; }
     #nonces;
-    get nonces() { return Array.isArray(this.#nonces)||this.#nonces instanceof Map||this.#nonces instanceof Set ? JSON.parse(JSON.stringify(this.#nonces instanceof Map?[...this.#nonces]:this.#nonces instanceof Set?[...this.#nonces]:this.#nonces)) : this.#nonces; }
     #reachable;
     get reachable() { return Array.isArray(this.#reachable)||this.#reachable instanceof Map||this.#reachable instanceof Set ? JSON.parse(JSON.stringify(this.#reachable instanceof Map?[...this.#reachable]:this.#reachable instanceof Set?[...this.#reachable]:this.#reachable)) : this.#reachable; }
+    get log() { return JSON.parse(JSON.stringify(this.#log)); }
+    get consumed() { return new Map(JSON.parse(JSON.stringify([...this.#consumed]))); }
+    get revoked() { return new Set(this.#revoked); }
+    get nonces() { return new Set(this.#nonces); }
     constructor(trustRootPublicKeyPem, freshnessAnchor) {
         this.freshnessAnchor = freshnessAnchor || null;
         this.#trustRootPublicKeyPem = trustRootPublicKeyPem || null;
