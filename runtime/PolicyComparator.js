@@ -91,6 +91,10 @@ export function verifyComparisonResult(result, expected, registry, currentCompon
         return { ok: false, reason: "undecidable-not-loosening" };
     }
     // Recompute: consumer does not trust the label alone.
+    if (expected.versions !== undefined &&
+        JSON.stringify(result.versions || {}) !== JSON.stringify(expected.versions)) {
+        return { ok: false, reason: "versions-binding-mismatch" };
+    }
     const recomputed = comparePolicies(expected.oldPolicy, expected.newPolicy, result.versions);
     if (recomputed.oldDigest !== expected.oldDigest ||
         recomputed.newDigest !== expected.newDigest) {

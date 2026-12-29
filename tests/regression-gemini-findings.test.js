@@ -216,6 +216,36 @@ const checks = {};
         { execution_id: ex.execution_id, target: "bank-B", source: "ext" }).ok === false;
 }
 
+// 25-27 R3-1/R3-2/R3-4
+{
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, { id: "r31", intent: {}, domainId: "d1",
+        nonce: "n-r31", expiresAt: Date.now() + 60000, executorId: "e1",
+        target: "bank-A" }).voucher;
+    s.setReachable(false);
+    checks.r31PartitionOutcomeRefused =
+        s.recordOutcome("r31", "succeeded", null, s.epoch).ok === false;
+    s.setReachable(true);
+    checks.r31StaleEpochOutcomeRefused =
+        s.recordOutcome("r31", "succeeded", null, s.epoch + 9).ok === false;
+    checks.r32TargetTamperRefused =
+        s.verifyVoucher({ ...v, target: "bank-evil" }, { ...v, target: "bank-evil" }, "e1").ok === false;
+}
+{
+    const { comparePolicies, verifyComparisonResult, ComponentRegistry, COMPONENTS } =
+        await import("../runtime/PolicyComparator.js");
+    const A = { permits: [{ action: "read", resource: "r1", subject: "u" }] };
+    const res = comparePolicies(A, A, { comparator: "1.0" });
+    const pinned = {}, current = {};
+    for (const c of COMPONENTS) { pinned[c] = "d-" + c; current[c] = "d-" + c; }
+    checks.r34VersionsMismatchRefused = verifyComparisonResult(
+        { ...res, versions: { comparator: "v999" } },
+        { oldDigest: res.oldDigest, newDigest: res.newDigest,
+          comparatorVersion: res.comparatorVersion, oldPolicy: A, newPolicy: A,
+          versions: { comparator: "1.0" } },
+        new ComponentRegistry(pinned), current).ok === false;
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");

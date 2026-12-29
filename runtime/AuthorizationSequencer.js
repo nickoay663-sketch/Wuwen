@@ -48,6 +48,7 @@ class AuthorizationSequencer {
         this.consumed = new Map(); // authorizationId -> record
         this.frozen = false;
         this.revoked = new Set();
+        this.nonces = new Set();
         this.reachable = true;
     }
 
@@ -95,7 +96,7 @@ class AuthorizationSequencer {
             authorization.expiresAt <= Date.now()) {
             return { ok: false, reason: "voucher-required-field-missing-or-invalid" };
         }
-        if ([...this.consumed.values()].some(c => c.voucher && c.voucher.nonce === authorization.nonce)) {
+        if (this.nonces.has(authorization.nonce)) {
             return { ok: false, reason: "nonce-reused" };
         }
         if (this.consumed.has(id)) {
@@ -117,9 +118,11 @@ class AuthorizationSequencer {
             domainId: authorization.domainId || null,
             nonce: authorization.nonce || null,
             expiresAt: authorization.expiresAt || null,
-            executorId: authorization.executorId || null
+            executorId: authorization.executorId || null,
+            target: authorization.target || null
         };
         voucher.voucherDigest = digest(voucher);
+        this.nonces.add(authorization.nonce);
         this.consumed.set(id, { record: r.record, voucher, outcome: "consumed-not-executed" });
         return { ok: true, voucher };
     }
@@ -127,7 +130,7 @@ class AuthorizationSequencer {
     // Executor-side voucher verification: any bound field change fails.
     verifyVoucher(voucher, expected, callerIdentity) {
         if (!voucher || !expected) return { ok: false, reason: "malformed-voucher" };
-        const fields = ["authorizationId", "seq", "epoch", "intentDigest", "domainId", "nonce", "expiresAt", "executorId"];
+        const fields = ["authorizationId", "seq", "epoch", "intentDigest", "domainId", "nonce", "expiresAt", "executorId", "target"];
         for (const f of fields) {
             if (voucher[f] !== expected[f]) return { ok: false, reason: "field-mismatch:" + f };
         }
@@ -163,7 +166,11 @@ class AuthorizationSequencer {
         return this.consumed.get(authorizationId) || null;
     }
 
-    recordOutcome(authorizationId, outcome, evidence) {
+    recordOutcome(authorizationId, outcome, evidence, epoch) {
+        if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
+        if (epoch !== undefined && epoch !== this.epoch) {
+            return { ok: false, reason: "stale-epoch-fenced" };
+        }
         const c = this.consumed.get(authorizationId);
         if (!c) return { ok: false, reason: "not-consumed" };
         const legal = {
