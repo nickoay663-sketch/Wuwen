@@ -440,6 +440,7 @@ const checks = {};
         source: "bank", nonce: "n1", issuedAt: Date.now() };
     ev.signature = sign(null, Buffer.from(canon0(ev)), src.privateKey).toString("base64");
     checks.e42ValidBeforeRevoke = s.verifyEvidenceSignature(ev) === true;
+    checks.e42NonceReplayRefused = s.verifyEvidenceSignature(ev) === false;
     const snap = s.snapshotEvidenceState();
     const s2 = new AuthorizationSequencer(root.publicKey.export({ type: "spki", format: "pem" }), anchor);
     s2.registerEvidenceSource("bank", pem, sign(null, Buffer.from(canon0(
