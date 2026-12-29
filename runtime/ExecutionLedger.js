@@ -192,6 +192,9 @@ class ExecutionLedger {
                 e.start_record = v.startRecord;
             }
         }
+        if (e.execution_state === "RESULT_UNKNOWN") {
+            return { ok: false, reason: "unknown-no-retry-permission", state: e.execution_state };
+        }
         if (e.execution_state !== "COMMITTED") {
             return { ok: false, reason: "not-committable-state", state: e.execution_state };
         }
