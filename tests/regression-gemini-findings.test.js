@@ -357,8 +357,18 @@ const checks = {};
         s.recordOutcome("e34", "succeeded", null, s.epoch).ok === false;
     checks.e34SelfEvidenceRefused = s.recordOutcome("e34", "succeeded",
         { authorizationId: "e34", source: "e1" }, s.epoch).ok === false;
-    checks.e34IndependentEvidenceAccepted = s.recordOutcome("e34", "succeeded",
-        { authorizationId: "e34", executionId: "exec-e34", target: "bank-A", source: "bank-api" }, s.epoch).ok === true;
+    const { generateKeyPairSync, sign } = await import("node:crypto");
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    s.registerEvidenceSource("bank-api",
+        publicKey.export({ type: "spki", format: "pem" }));
+    const ev = { authorizationId: "e34", executionId: "exec-e34", target: "bank-A",
+        source: "bank-api", nonce: "ev-1", issuedAt: Date.now() };
+    const canon = o => "{" + Object.keys(o).sort()
+        .map(k => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}";
+    ev.signature = sign(null, Buffer.from(canon(ev)), privateKey).toString("base64");
+    checks.e34IndependentEvidenceAccepted =
+        s.recordOutcome("e34", "succeeded", ev, s.epoch).ok === true;
+    checks.e39ReplayRefused = s.verifyEvidenceSignature(ev) === false;
 }
 
 // 35-38 E3 evidence binding to start record

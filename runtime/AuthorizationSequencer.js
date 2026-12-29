@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, verify as cryptoVerify } from "node:crypto";
 
 // AuthorizationSequencer: single linearizable sequence for red-action
 // authorization. Freeze, revoke, and approval consumption share one
@@ -194,6 +194,30 @@ class AuthorizationSequencer {
         return r ? { ...r } : null;
     }
 
+    // External evidence source registry: public keys pinned outside
+    // the executor; executor cannot register its own source.
+    registerEvidenceSource(sourceId, publicKeyPem) {
+        this.evidenceSources = this.evidenceSources || new Map();
+        this.evidenceSources.set(sourceId, publicKeyPem);
+    }
+
+    verifyEvidenceSignature(evidence) {
+        const key = this.evidenceSources && this.evidenceSources.get(evidence.source);
+        if (!key || !evidence.signature || !evidence.nonce ||
+            !Number.isSafeInteger(evidence.issuedAt) ||
+            Math.abs(Date.now() - evidence.issuedAt) > 300000) return false;
+        this.seenEvidenceNonces = this.seenEvidenceNonces || new Set();
+        const nonceKey = evidence.source + ":" + evidence.nonce;
+        if (this.seenEvidenceNonces.has(nonceKey)) return false;
+        const { signature, ...rest } = evidence;
+        try {
+            const ok = cryptoVerify(null, Buffer.from(canonical(rest)),
+                key, Buffer.from(signature, "base64"));
+            if (ok) this.seenEvidenceNonces.add(nonceKey);
+            return ok;
+        } catch { return false; }
+    }
+
     // Evidence Observation: receiving external evidence never mutates
     // authoritative outcome state, even while partitioned.
     observeEvidence(authorizationId, evidence) {
@@ -229,7 +253,8 @@ class AuthorizationSequencer {
                 evidence.source === c.voucher.executorId ||
                 !this.queryStartRecord(authorizationId) ||
                 evidence.executionId !== this.queryStartRecord(authorizationId).executionId ||
-                evidence.target !== c.voucher.target) {
+                evidence.target !== c.voucher.target ||
+                !this.verifyEvidenceSignature(evidence)) {
                 return { ok: false, reason: "succeeded-requires-independent-bound-evidence" };
             }
         }
