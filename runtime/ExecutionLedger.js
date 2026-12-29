@@ -42,7 +42,9 @@ class ExecutionLedger {
 
     static restore(snapshot, options) {
         const degraded = !!(options && options.allowUnboundDegraded);
-        if (snapshot && !["FULL", "DEGRADED", "UNBOUND"].includes(snapshot.mode)) {
+        if (!snapshot || typeof snapshot !== "object") throw new Error("snapshot-invalid");
+        if (snapshot.mode === "FULL" && degraded) throw new Error("full-history-cannot-restore-as-degraded");
+        if (!["FULL", "DEGRADED", "UNBOUND"].includes(snapshot.mode)) {
             throw new Error("snapshot-mode-unknown");
         }
         if (snapshot && snapshot.mode === "DEGRADED" && !degraded) {
@@ -163,7 +165,7 @@ class ExecutionLedger {
         }
         for (const e of this.#executions.values()) {
             if (e.authorization_id === authorizationId) {
-                return { ok: false, reason: "execution-already-committed", record: e };
+                return { ok: false, reason: "execution-already-committed", record: JSON.parse(JSON.stringify(e)) };
             }
         }
         const record = {
@@ -246,12 +248,12 @@ class ExecutionLedger {
         // Append-only: new evidence is a new event; history is never
         // overwritten. Current state is derived, originals retained.
         const event = {
-            event_id: "effect-event-" + (++this.seq),
+            event_id: "effect-event-" + (++this.seq), seq: this.seq,
             execution_id: executionId,
             target,
             effect_digest: digest({ target, receipt: receipt || null }),
             effect_state: receipt ? "CONFIRMED" : "UNKNOWN",
-            external_receipt: receipt || null
+            external_receipt: receipt ? JSON.parse(JSON.stringify(receipt)) : null
         };
         this.#effectEvents.push(event);
         // Current-state projection derives deterministically from the
