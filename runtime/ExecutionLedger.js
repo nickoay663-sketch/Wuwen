@@ -18,10 +18,11 @@ class ExecutionLedger {
     get effectEvents() { return JSON.parse(JSON.stringify(this.#effectEvents)); }
     constructor(state, options) {
         this.#allowUnboundDegraded = !!(options && options.allowUnboundDegraded);
-        this.#authorizations = new Map(state?.authorizations || []);
-        this.#executions = new Map(state?.executions || []);
-        this.#effects = new Map(state?.effects || []);
-        this.#effectEvents = state?.effectEvents || [];
+        const deep = v => JSON.parse(JSON.stringify(v || []));
+        this.#authorizations = new Map(deep(state?.authorizations));
+        this.#executions = new Map(deep(state?.executions));
+        this.#effects = new Map(deep(state?.effects));
+        this.#effectEvents = deep(state?.effectEvents);
         this.seq = state?.seq || 0;
     }
 
@@ -41,6 +42,10 @@ class ExecutionLedger {
 
     static restore(snapshot, options) {
         const degraded = !!(options && options.allowUnboundDegraded);
+        if (snapshot && snapshot.mode !== undefined &&
+            !["FULL", "DEGRADED", "UNBOUND"].includes(snapshot.mode)) {
+            throw new Error("snapshot-mode-unknown");
+        }
         if (snapshot && snapshot.mode === "DEGRADED" && !degraded) {
             throw new Error("degraded-snapshot-cannot-restore-as-full");
         }
