@@ -97,8 +97,9 @@ class ExecutionLedger {
         if (!e) return { ok: false, reason: "unknown-execution" };
         if (this.sequencer) {
             if (!voucher) return { ok: false, reason: "start-requires-voucher" };
-            const v = this.sequencer.verifyVoucher(voucher, { ...voucher }, callerIdentity);
+            const v = this.sequencer.commitExecutionStart(voucher, callerIdentity);
             if (!v.ok) return { ok: false, reason: "start-authority-invalid:" + v.reason };
+            e.start_record = v.startRecord;
             if (voucher.authorizationId !== e.authorization_id) {
                 return { ok: false, reason: "start-voucher-mismatch" };
             }

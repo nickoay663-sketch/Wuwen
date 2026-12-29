@@ -44,7 +44,7 @@ const auth = id => ({ id, intent: { action: "payment", amount: 50, to: "seller" 
     const r = s.consume(s.epoch, auth("v1"));
     const v = r.voucher;
     const expected = { ...v };
-    checks.a36CleanVerifies = s.verifyVoucher(v, expected).ok === true;
+    checks.a36CleanVerifies = s.verifyVoucher(v, expected, "e1").ok === true;
     for (const [name, mutate] of [
         ["targetDigest", x => { x.intentDigest = digest({ action: "payment", amount: 5000 }); }],
         ["domainId", x => { x.domainId = "other-domain"; }],
@@ -54,7 +54,7 @@ const auth = id => ({ id, intent: { action: "payment", amount: 50, to: "seller" 
     ]) {
         const t = { ...v };
         mutate(t);
-        checks["a36Tamper_" + name] = s.verifyVoucher(t, expected).ok === false;
+        checks["a36Tamper_" + name] = s.verifyVoucher(t, expected, "e1").ok === false;
     }
     // Canonicalization: key order does not change digest; different
     // values do. No ambiguity between types.

@@ -26,7 +26,7 @@ const checks = {};
         nonce: "n-1", expiresAt: Date.now() + 60000, executorId: "exec1"
     });
     const v = r.voucher, expected = { ...v };
-    checks.g2Clean = s.verifyVoucher(v, expected).ok === true;
+    checks.g2Clean = s.verifyVoucher(v, expected, v.executorId).ok === true;
     checks.g2ExecutorSwap = s.verifyVoucher({ ...v, executorId: "evil" }, expected).ok === false;
     checks.g2NonceSwap = s.verifyVoucher({ ...v, nonce: "n-2" }, expected).ok === false;
     const s2 = new AuthorizationSequencer();

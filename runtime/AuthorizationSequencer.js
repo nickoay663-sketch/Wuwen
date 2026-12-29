@@ -156,7 +156,7 @@ class AuthorizationSequencer {
         if (!Number.isSafeInteger(voucher.expiresAt) || Date.now() > voucher.expiresAt) {
             return { ok: false, reason: "voucher-expired-or-invalid" };
         }
-        if (callerIdentity !== undefined && callerIdentity !== voucher.executorId) {
+        if (!callerIdentity || callerIdentity !== voucher.executorId) {
             return { ok: false, reason: "caller-not-authorized-executor" };
         }
         return { ok: true };
@@ -164,6 +164,27 @@ class AuthorizationSequencer {
 
     query(authorizationId) {
         const c = this.consumed.get(authorizationId); return c ? JSON.parse(JSON.stringify(c)) : null;
+    }
+
+    // Authoritative execution-start: competes in same sequence as
+    // freeze/revoke/epoch change. Only a committed start record
+    // authorizes the ledger to enter STARTED.
+    commitExecutionStart(voucher, callerIdentity) {
+        const v = this.verifyVoucher(voucher, { ...voucher }, callerIdentity);
+        if (!v.ok) return v;
+        const c = this.consumed.get(voucher.authorizationId);
+        if (c.outcome !== "consumed-not-executed") {
+            return { ok: false, reason: "start-state-invalid", state: c.outcome };
+        }
+        const r = this.commit(this.epoch, { type: "execution-start",
+            authorizationId: voucher.authorizationId,
+            intentDigest: voucher.intentDigest, target: voucher.target,
+            executorId: voucher.executorId, voucherDigest: voucher.voucherDigest });
+        if (!r.ok) return r;
+        c.outcome = "started";
+        c.outcomeEvents = c.outcomeEvents || [];
+        c.outcomeEvents.push({ outcome: "started", seq: r.record.seq });
+        return { ok: true, startRecord: r.record };
     }
 
     // Evidence Observation: receiving external evidence never mutates
@@ -185,7 +206,7 @@ class AuthorizationSequencer {
         const c = this.consumed.get(authorizationId);
         if (!c) return { ok: false, reason: "not-consumed" };
         const legal = {
-            "consumed-not-executed": ["started", "unknown", "failed", "succeeded"],
+            "consumed-not-executed": ["unknown", "failed"],
             "started": ["unknown", "failed", "succeeded"],
             "unknown": [],
             "failed": [],
