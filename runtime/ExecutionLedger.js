@@ -51,12 +51,14 @@ class ExecutionLedger {
         this.#viaVoucher = true;
         const c = this.consume({ id: voucher.authorizationId,
             intent: { intentDigest: voucher.intentDigest },
-            domainId: voucher.domainId, target: voucher.target || null });
+            domainId: voucher.domainId, target: voucher.target || null, consumer: callerIdentity });
         if (!c.ok && c.reason === "already-consumed") {
             const rec = c.record;
             if (!rec || rec.degraded_unbound ||
                 rec.domain_id !== (voucher.domainId || null) ||
-                rec.target !== (voucher.target || null)) {
+                rec.target !== (voucher.target || null) ||
+                rec.consumer_identity !== callerIdentity ||
+                rec.authorization_digest !== digest({ intentDigest: voucher.intentDigest })) {
                 this.#viaVoucher = false;
                 return { ok: false, reason: "consumed-record-binding-mismatch" };
             }
