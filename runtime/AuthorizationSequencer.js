@@ -187,6 +187,12 @@ class AuthorizationSequencer {
         return { ok: true, startRecord: r.record };
     }
 
+    queryStartRecord(authorizationId) {
+        const r = this.log.find(x => x.type === "execution-start" &&
+            x.authorizationId === authorizationId);
+        return r ? { ...r } : null;
+    }
+
     // Evidence Observation: receiving external evidence never mutates
     // authoritative outcome state, even while partitioned.
     observeEvidence(authorizationId, evidence) {

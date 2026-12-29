@@ -287,6 +287,27 @@ const checks = {};
         s.query("s30").voucher.target === "bank-A" && mut.target === "bank-evil";
 }
 
+// 31 E1/E2 start binding & recovery
+{
+    const s = new AuthorizationSequencer();
+    const mk = id => s.consume(s.epoch, { id, intent: { action: "payment" },
+        domainId: "d1", nonce: "n-" + id, expiresAt: Date.now() + 60000,
+        executorId: "e1", target: "bank-A" }).voucher;
+    const vA = mk("e31a"), vB = mk("e31b");
+    const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
+    const l = new ExecutionLedger(); l.bindSequencer(s);
+    l.commitWithVoucher(vA, "e1"); l.commitWithVoucher(vB, "e1");
+    const exB = l.status("e31b").execution;
+    checks.e31MismatchBeforeCommit =
+        l.startExecution(exB.execution_id, vA, "e1").ok === false &&
+        s.query("e31a").outcome === "consumed-not-executed";
+    const exA = l.status("e31a").execution;
+    s.commitExecutionStart(vA, "e1"); // crash window: authority committed, ledger not updated
+    checks.e32RecoveryRebuildsStart =
+        l.startExecution(exA.execution_id, vA, "e1").ok === true &&
+        l.status("e31a").execution.execution_state === "STARTED";
+}
+
 const passed = Object.values(checks).every(Boolean);
 console.log(checks);
 if (passed) console.log("Gemini Findings Regression Tests Passed (local reference implementation).");
