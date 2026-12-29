@@ -155,8 +155,8 @@ const checks = {};
         domainId: "d1", nonce: "n", expiresAt: Date.now() + 60000, executorId: "e1" }).voucher;
     checks.f1WrongCallerRefused = s.verifyVoucher(v, { ...v }, "evil").ok === false;
     checks.f1RightCallerOk = s.verifyVoucher(v, { ...v }, "e1").ok === true;
-    checks.f6OutcomeGuard = s.recordOutcome("f1", "unknown").ok === true &&
-        s.recordOutcome("f1", "succeeded").ok === false;
+    checks.f6OutcomeGuard = s.recordOutcome("f1", "unknown", null, s.epoch).ok === true &&
+        s.recordOutcome("f1", "succeeded", null, s.epoch).ok === false;
     const { digest } = await import("../runtime/AuthorizationSequencer.js");
     let f7 = 0;
     for (const bad of [[undefined], new Array(2), new Map(), { a: undefined }]) {
@@ -267,6 +267,24 @@ const checks = {};
     s.freeze(s.epoch);
     const ex = l.status("e28").execution;
     checks.e29FrozenVoucherNoNewCommit = ex !== null;
+}
+
+// 30 Execution-start boundary: freeze after COMMITTED blocks start
+{
+    const s = new AuthorizationSequencer();
+    const v = s.consume(s.epoch, { id: "s30", intent: { action: "payment" },
+        domainId: "d1", nonce: "n-s30", expiresAt: Date.now() + 60000,
+        executorId: "e1", target: "bank-A" }).voucher;
+    const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
+    const l = new ExecutionLedger(); l.bindSequencer(s);
+    l.commitWithVoucher(v, "e1");
+    const ex = l.status("s30").execution;
+    s.freeze(s.epoch);
+    checks.s30FreezeBlocksStart =
+        l.startExecution(ex.execution_id, v, "e1").ok === false;
+    const mut = { ...v, target: "bank-evil" };
+    checks.s30VoucherCopyIsolated =
+        s.query("s30").voucher.target === "bank-A" && mut.target === "bank-evil";
 }
 
 const passed = Object.values(checks).every(Boolean);

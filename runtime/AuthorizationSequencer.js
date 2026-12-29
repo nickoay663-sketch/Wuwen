@@ -124,7 +124,7 @@ class AuthorizationSequencer {
         voucher.voucherDigest = digest(voucher);
         this.nonces.add(authorization.nonce);
         this.consumed.set(id, { record: r.record, voucher, outcome: "consumed-not-executed" });
-        return { ok: true, voucher };
+        return { ok: true, voucher: { ...voucher } };
     }
 
     // Executor-side voucher verification: any bound field change fails.
@@ -163,7 +163,7 @@ class AuthorizationSequencer {
     }
 
     query(authorizationId) {
-        return this.consumed.get(authorizationId) || null;
+        const c = this.consumed.get(authorizationId); return c ? JSON.parse(JSON.stringify(c)) : null;
     }
 
     // Evidence Observation: receiving external evidence never mutates
@@ -179,7 +179,7 @@ class AuthorizationSequencer {
     // Outcome Commitment: only current authority may commit.
     recordOutcome(authorizationId, outcome, evidence, epoch) {
         if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
-        if (epoch !== undefined && epoch !== this.epoch) {
+        if (epoch === undefined || epoch !== this.epoch) {
             return { ok: false, reason: "stale-epoch-fenced" };
         }
         const c = this.consumed.get(authorizationId);
@@ -194,8 +194,10 @@ class AuthorizationSequencer {
         if (!(legal[c.outcome] || []).includes(outcome)) {
             return { ok: false, reason: "illegal-outcome-transition", from: c.outcome, to: outcome };
         }
+        const committed = this.commit(epoch, { type: "outcome", authorizationId, outcome });
+        if (!committed.ok) return committed;
         c.outcomeEvents = c.outcomeEvents || [];
-        c.outcomeEvents.push({ outcome, evidence: evidence || null, seq: ++this.seq });
+        c.outcomeEvents.push({ outcome, evidence: evidence || null, seq: committed.record.seq });
         c.outcome = outcome;
         return { ok: true, outcome, history: c.outcomeEvents };
     }

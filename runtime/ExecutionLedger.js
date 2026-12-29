@@ -8,6 +8,7 @@ import { digest } from "./AuthorizationSequencer.js";
 // exactly-once cannot be claimed: effect state stays UNKNOWN.
 
 class ExecutionLedger {
+    #viaVoucher = false;
     constructor(state) {
         this.authorizations = new Map(state?.authorizations || []);
         this.executions = new Map(state?.executions || []);
@@ -40,17 +41,18 @@ class ExecutionLedger {
         if (!this.sequencer) return { ok: false, reason: "sequencer-not-bound" };
         const v = this.sequencer.verifyVoucher(voucher, { ...voucher }, callerIdentity);
         if (!v.ok) return v;
-        this._viaVoucher = true;
+        this.#viaVoucher = true;
+        this.#viaVoucher = true;
         const c = this.consume({ id: voucher.authorizationId,
             intent: { intentDigest: voucher.intentDigest },
             domainId: voucher.domainId, target: voucher.target || null });
-        if (!c.ok && c.reason !== "already-consumed") { this._viaVoucher = false; return c; }
+        if (!c.ok && c.reason !== "already-consumed") { this.#viaVoucher = false; return c; }
         try { return this.commitExecution(voucher.authorizationId, callerIdentity); }
-        finally { this._viaVoucher = false; }
+        finally { this.#viaVoucher = false; }
     }
 
     consume(authorization) {
-        if (this.sequencer && !this._viaVoucher) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
+        if (this.sequencer && !this.#viaVoucher) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
         const id = authorization.id;
         if (this.authorizations.has(id)) {
             return { ok: false, reason: "already-consumed", record: this.authorizations.get(id) };
@@ -68,7 +70,7 @@ class ExecutionLedger {
     }
 
     commitExecution(authorizationId, executorIdentity) {
-        if (this.sequencer && !this._viaVoucher) {
+        if (this.sequencer && !this.#viaVoucher) {
             return { ok: false, reason: "direct-commit-bypasses-sequencer" };
         }
         if (!this.authorizations.has(authorizationId)) {
@@ -90,9 +92,17 @@ class ExecutionLedger {
         return { ok: true, record };
     }
 
-    startExecution(executionId) {
+    startExecution(executionId, voucher, callerIdentity) {
         const e = this.executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
+        if (this.sequencer) {
+            if (!voucher) return { ok: false, reason: "start-requires-voucher" };
+            const v = this.sequencer.verifyVoucher(voucher, { ...voucher }, callerIdentity);
+            if (!v.ok) return { ok: false, reason: "start-authority-invalid:" + v.reason };
+            if (voucher.authorizationId !== e.authorization_id) {
+                return { ok: false, reason: "start-voucher-mismatch" };
+            }
+        }
         if (e.execution_state !== "COMMITTED") {
             return { ok: false, reason: "not-committable-state", state: e.execution_state };
         }
