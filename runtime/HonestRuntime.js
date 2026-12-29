@@ -10,14 +10,18 @@ import ReconstructionEngine from "./ReconstructionEngine.js";
 import GeneratorEngine from "./GeneratorEngine.js";
 import SelfCheckEngine from "./SelfCheckEngine.js";
 import MoWenIdentity from "./MoWenIdentity.js";
+import EvidenceLedger from "./EvidenceLedger.js";
+import CommitmentEngine from "./CommitmentEngine.js";
 
 
 class HonestRuntime {
 
 
-    constructor(expression) {
+    constructor(expression, commitments) {
 
         this.expression = expression || "";
+
+        this.commitments = commitments || [];
 
     }
 
@@ -228,7 +232,15 @@ class HonestRuntime {
 
         });
 
+        trace.push({
 
+            engine: "ReasoningEngine",
+
+            status: reasoning.status,
+
+            version: reasoning.version
+
+        });
 
         const responsibility =
 
@@ -257,15 +269,6 @@ class HonestRuntime {
 
         });
 
-                    trace.push({
-
-            engine: "CorrespondenceEngine",
-
-            status: correspondence.status,
-
-            version: correspondence.version
-
-        });
 
         const reconstruction =
 
@@ -351,14 +354,27 @@ class HonestRuntime {
 
                     trace.push({
 
-            engine: "GeneratorEngine",
+            engine: "SelfCheckEngine",
 
-            status: generator.status,
+            status: selfCheck.status,
 
-            version: generator.version
+            version: selfCheck.version
 
         });
 
+
+
+        const commitment =
+            new CommitmentEngine(this.commitments).run();
+
+        const ledger = new EvidenceLedger();
+        for (const entry of trace) {
+            ledger.append(entry);
+        }
+        for (const verdict of commitment.verdicts) {
+            ledger.append({ engine: "CommitmentEngine", verdict });
+        }
+        const evidenceLedger = ledger.export();
 
 
         return {
@@ -410,7 +426,14 @@ class HonestRuntime {
 
                         selfCheck,
 
-            runtimeTrace: trace
+            runtimeTrace: trace,
+
+            commitment,
+
+            evidenceLedger,
+
+            ledgerVerification:
+                EvidenceLedger.verify(evidenceLedger)
 
 
         };

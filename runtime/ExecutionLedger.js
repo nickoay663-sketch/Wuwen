@@ -1,0 +1,121 @@
+import { digest } from "./AuthorizationSequencer.js";
+
+// ExecutionLedger: three facts kept separate.
+// Authorization Consumption != Execution Commitment != External Effect.
+// They cannot be atomically committed with the external world by one
+// local transaction. Unknown stays unknown; it never becomes a retry.
+// If the external system has no idempotency key or queryable receipt,
+// exactly-once cannot be claimed: effect state stays UNKNOWN.
+
+class ExecutionLedger {
+    constructor(state) {
+        this.authorizations = new Map(state?.authorizations || []);
+        this.executions = new Map(state?.executions || []);
+        this.effects = new Map(state?.effects || []);
+        this.effectEvents = state?.effectEvents || [];
+        this.seq = state?.seq || 0;
+    }
+
+    // Crash simulation: serialize durable state, restore into a
+    // fresh instance. Anything not in here is lost, as in a crash.
+    snapshot() {
+        return JSON.parse(JSON.stringify({
+            authorizations: [...this.authorizations],
+            executions: [...this.executions],
+            effects: [...this.effects],
+            effectEvents: this.effectEvents,
+            seq: this.seq
+        }));
+    }
+
+    static restore(snapshot) {
+        return new ExecutionLedger(snapshot);
+    }
+
+    consume(authorization) {
+        const id = authorization.id;
+        if (this.authorizations.has(id)) {
+            return { ok: false, reason: "already-consumed", record: this.authorizations.get(id) };
+        }
+        const record = {
+            authorization_id: id,
+            authorization_digest: digest(authorization.intent || {}),
+            consumption_sequence: ++this.seq,
+            consumer_identity: authorization.consumer || null,
+            domain_id: authorization.domainId || null
+        };
+        this.authorizations.set(id, record);
+        return { ok: true, record };
+    }
+
+    commitExecution(authorizationId, executorIdentity) {
+        if (!this.authorizations.has(authorizationId)) {
+            return { ok: false, reason: "not-consumed" };
+        }
+        for (const e of this.executions.values()) {
+            if (e.authorization_id === authorizationId) {
+                return { ok: false, reason: "execution-already-committed", record: e };
+            }
+        }
+        const record = {
+            execution_id: "exec-" + authorizationId,
+            authorization_id: authorizationId,
+            executor_identity: executorIdentity,
+            execution_commit_sequence: ++this.seq,
+            execution_state: "COMMITTED"
+        };
+        this.executions.set(record.execution_id, record);
+        return { ok: true, record };
+    }
+
+    startExecution(executionId) {
+        const e = this.executions.get(executionId);
+        if (!e) return { ok: false, reason: "unknown-execution" };
+        if (e.execution_state !== "COMMITTED") {
+            return { ok: false, reason: "not-committable-state", state: e.execution_state };
+        }
+        e.execution_state = "STARTED";
+        return { ok: true, record: e };
+    }
+
+    recordEffect(executionId, target, receipt) {
+        const e = this.executions.get(executionId);
+        if (!e) return { ok: false, reason: "unknown-execution" };
+        // Append-only: new evidence is a new event; history is never
+        // overwritten. Current state is derived, originals retained.
+        const event = {
+            event_id: "effect-event-" + (++this.seq),
+            execution_id: executionId,
+            target,
+            effect_digest: digest({ target, receipt: receipt || null }),
+            effect_state: receipt ? "CONFIRMED" : "UNKNOWN",
+            external_receipt: receipt || null
+        };
+        this.effectEvents.push(event);
+        const existing = this.effects.get("effect-" + executionId);
+        if (!existing) {
+            this.effects.set("effect-" + executionId, {
+                effect_id: "effect-" + executionId, execution_id: executionId,
+                target, effect_digest: event.effect_digest,
+                effect_state: event.effect_state, external_receipt: event.external_receipt
+            });
+        }
+        // Derived state: CONFIRMED only upgrades UNKNOWN via new event,
+        // never rewrites the original UNKNOWN event.
+        if (e.execution_state !== "SUCCEEDED") {
+            e.execution_state = receipt ? "SUCCEEDED" : "RESULT_UNKNOWN";
+        }
+        return { ok: true, event, history: this.effectEvents.filter(x => x.execution_id === executionId) };
+    }
+
+    // Repeat request: return original state, create no new right.
+    status(authorizationId) {
+        const a = this.authorizations.get(authorizationId) || null;
+        const e = [...this.executions.values()]
+            .find(x => x.authorization_id === authorizationId) || null;
+        const f = e ? this.effects.get("effect-" + e.execution_id) || null : null;
+        return { authorization: a, execution: e, effect: f };
+    }
+}
+
+export default ExecutionLedger;

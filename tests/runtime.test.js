@@ -41,7 +41,34 @@ const checks = {
 
     reportStatus:
 
-        !!result.report.status
+        !!result.report.status,
+
+
+    // Semantic checks: existence is not enough.
+    selfCheckPassed:
+
+        result.runtimeResult.selfCheck.passed === true,
+
+
+    traceUnique:
+
+        new Set(
+            result.runtimeResult.runtimeTrace.map(t => t.engine)
+        ).size === result.runtimeResult.runtimeTrace.length,
+
+
+    traceComplete:
+
+        result.runtimeResult.runtimeTrace.length === 10,
+
+
+    correspondenceNotUpgraded:
+
+        result.runtimeResult.correspondence.correspondences
+            .every(c =>
+                c.verificationStatus === "pending" ||
+                c.verificationStatus === "missing-evidence"
+            )
 
 };
 

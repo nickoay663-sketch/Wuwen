@@ -1,0 +1,134 @@
+import { createHash } from "node:crypto";
+
+// AuthorizationSequencer: single linearizable sequence for red-action
+// authorization. Freeze, revoke, and approval consumption share one
+// order. Fencing: only the current authority epoch may commit;
+// an old master with a stale epoch is rejected at the commit boundary,
+// not merely at the Gate. Unreachable or unsure of unique authority
+// means refuse. This is a local reference implementation; it does not
+// prove a distributed deployment fences correctly.
+
+function canonical(value) {
+    if (typeof value === "number") {
+        if (!Number.isFinite(value) || Object.is(value, -0) || !Number.isSafeInteger(value)) {
+            throw new Error("number-outside-canonical-domain");
+        }
+        return JSON.stringify(value);
+    }
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+    return "{" + Object.keys(value).sort()
+        .map(k => JSON.stringify(k) + ":" + canonical(value[k])).join(",") + "}";
+}
+
+export function digest(value) {
+    return createHash("sha256").update(canonical(value)).digest("hex");
+}
+
+class AuthorizationSequencer {
+    constructor() {
+        this.epoch = 1;
+        this.seq = 0;
+        this.log = [];
+        this.consumed = new Map(); // authorizationId -> record
+        this.frozen = false;
+        this.revoked = new Set();
+        this.reachable = true;
+    }
+
+    // Failover: new master takes a higher epoch. Old epoch commits
+    // are rejected from this point, even if the old master still runs.
+    failover() {
+        this.epoch += 1;
+        return this.epoch;
+    }
+
+    setReachable(v) { this.reachable = v; }
+
+    commit(epoch, entry) {
+        if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
+        if (epoch !== this.epoch) return { ok: false, reason: "stale-epoch-fenced" };
+        const record = { seq: ++this.seq, epoch, ...entry };
+        record.hash = digest(record);
+        this.log.push(record);
+        return { ok: true, record };
+    }
+
+    freeze(epoch) {
+        const r = this.commit(epoch, { type: "freeze" });
+        if (r.ok) this.frozen = true;
+        return r;
+    }
+
+    revoke(epoch, authorizationId) {
+        const r = this.commit(epoch, { type: "revoke", authorizationId });
+        if (r.ok) this.revoked.add(authorizationId);
+        return r;
+    }
+
+    // Atomic check-and-consume in the single sequence.
+    consume(epoch, authorization) {
+        if (!this.reachable) return { ok: false, reason: "sequencer-unreachable" };
+        if (epoch !== this.epoch) return { ok: false, reason: "stale-epoch-fenced" };
+        const id = authorization && authorization.id;
+        if (!id) return { ok: false, reason: "missing-authorization-id" };
+        if (this.consumed.has(id)) {
+            return { ok: false, reason: "already-consumed", prior: this.consumed.get(id) };
+        }
+        if (this.frozen) return { ok: false, reason: "frozen" };
+        if (this.revoked.has(id)) return { ok: false, reason: "revoked" };
+        const r = this.commit(epoch, {
+            type: "consume",
+            authorizationId: id,
+            intentDigest: digest(authorization.intent || {})
+        });
+        if (!r.ok) return r;
+        const voucher = {
+            authorizationId: id,
+            seq: r.record.seq,
+            epoch,
+            intentDigest: r.record.intentDigest,
+            domainId: authorization.domainId || null,
+            nonce: authorization.nonce || null,
+            expiresAt: authorization.expiresAt || null,
+            executorId: authorization.executorId || null
+        };
+        voucher.voucherDigest = digest(voucher);
+        this.consumed.set(id, { record: r.record, voucher, outcome: "consumed-not-executed" });
+        return { ok: true, voucher };
+    }
+
+    // Executor-side voucher verification: any bound field change fails.
+    verifyVoucher(voucher, expected) {
+        if (!voucher || !expected) return { ok: false, reason: "malformed-voucher" };
+        const fields = ["authorizationId", "seq", "epoch", "intentDigest", "domainId", "nonce", "expiresAt", "executorId"];
+        for (const f of fields) {
+            if (voucher[f] !== expected[f]) return { ok: false, reason: "field-mismatch:" + f };
+        }
+        const { voucherDigest, ...rest } = voucher;
+        if (digest(rest) !== voucherDigest) return { ok: false, reason: "digest-mismatch" };
+        const prior = this.consumed.get(voucher.authorizationId);
+        if (!prior) return { ok: false, reason: "not-consumed" };
+        // Freeze supersedes unstarted execution authority (governance
+        // decision A): consumption is not permanent execution right.
+        if (this.frozen) return { ok: false, reason: "frozen-unstarted-voucher-invalid" };
+        if (this.revoked.has(voucher.authorizationId)) return { ok: false, reason: "revoked" };
+        if (voucher.expiresAt && Date.now() > voucher.expiresAt) {
+            return { ok: false, reason: "voucher-expired" };
+        }
+        return { ok: true };
+    }
+
+    query(authorizationId) {
+        return this.consumed.get(authorizationId) || null;
+    }
+
+    recordOutcome(authorizationId, outcome) {
+        const c = this.consumed.get(authorizationId);
+        if (!c) return { ok: false, reason: "unknown-authorization" };
+        c.outcome = outcome;
+        return { ok: true, outcome };
+    }
+}
+
+export default AuthorizationSequencer;

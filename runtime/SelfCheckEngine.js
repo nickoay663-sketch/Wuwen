@@ -213,7 +213,7 @@ class SelfCheckEngine {
 
                 !!generator &&
 
-                generator.status === "generator-ready"
+                generator.status === "generator-connected"
 
 
         };
