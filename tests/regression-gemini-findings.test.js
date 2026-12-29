@@ -12,7 +12,7 @@ const checks = {};
     const c = l.commitExecution("g1", "exec1");
     l.startExecution(c.record.execution_id);
     l.recordEffect(c.record.execution_id, "bank", null);
-    const later = l.recordEffect(c.record.execution_id, "bank", "receipt-123");
+    const later = l.recordEffect(c.record.execution_id, "bank", {execution_id:c.record.execution_id,target:"bank",source:"bank-api"});
     checks.g1HistoryRetained =
         later.history.length === 2 &&
         later.history[0].effect_state === "UNKNOWN" &&
@@ -120,7 +120,7 @@ const checks = {};
         l.recordEffect(ex.execution_id, "t", "r").ok === false;
     l.startExecution(ex.execution_id);
     l.recordEffect(ex.execution_id, "t", null);
-    l.recordEffect(ex.execution_id, "t", "receipt-1");
+    l.recordEffect(ex.execution_id, "t", {execution_id:ex.execution_id,target:"t",source:"ext"});
     const st = l.status("g11");
     checks.g11ProjectionConsistent = st.effect.effect_state === "CONFIRMED" &&
         st.execution.execution_state === "SUCCEEDED" && l.effectEvents.length === 2;
@@ -144,6 +144,52 @@ const checks = {};
     checks.g13HandlingDowngradeRefused = mixed.result === "MIXED" &&
         verifyComparisonResult({ ...mixed, handling: "tightening-process" },
             expected, reg, current).ok === false;
+}
+
+// 14-20 Round-2 F1-F7
+{
+    const s = new AuthorizationSequencer();
+    checks.f2MissingFieldsRefused = s.consume(s.epoch,
+        { id: "f2", intent: {}, domainId: "d1" }).ok === false;
+    const v = s.consume(s.epoch, { id: "f1", intent: { action: "payment" },
+        domainId: "d1", nonce: "n", expiresAt: Date.now() + 60000, executorId: "e1" }).voucher;
+    checks.f1WrongCallerRefused = s.verifyVoucher(v, { ...v }, "evil").ok === false;
+    checks.f1RightCallerOk = s.verifyVoucher(v, { ...v }, "e1").ok === true;
+    checks.f6OutcomeGuard = s.recordOutcome("f1", "unknown").ok === true &&
+        s.recordOutcome("f1", "succeeded").ok === false;
+    const { digest } = await import("../runtime/AuthorizationSequencer.js");
+    let f7 = 0;
+    for (const bad of [[undefined], new Array(2), new Map(), { a: undefined }]) {
+        try { digest(bad); } catch { f7++; }
+    }
+    checks.f7CanonicalStrict = f7 === 4;
+    const { default: ExecutionLedger } = await import("../runtime/ExecutionLedger.js");
+    const l = new ExecutionLedger(); l.bindSequencer(s);
+    checks.f3DirectBypassRefused =
+        l.consume({ id: "forged", intent: {} }).ok === false &&
+        l.commitExecution("forged", "evil").ok === false;
+    checks.f3VoucherEntranceWorks = l.commitWithVoucher(v, "e1").ok === true;
+    const ex = l.status("f1").execution;
+    l.startExecution(ex.execution_id);
+    checks.f5UnboundReceiptRefused =
+        l.recordEffect(ex.execution_id, "bank", "receipt-x").ok === false;
+}
+{
+    const { comparePolicies, verifyComparisonResult, ComponentRegistry, COMPONENTS } =
+        await import("../runtime/PolicyComparator.js");
+    const A = { permits: [{ action: "read", resource: "r1", subject: "u" }] };
+    const B = { permits: [{ action: "read", resource: "r1", subject: "u" },
+                          { action: "write", resource: "r2", subject: "u" }] };
+    const C = { permits: [{ action: "read", resource: "r9", subject: "u" }] };
+    const D = { permits: [{ action: "read", resource: "r9", subject: "u" },
+                          { action: "write", resource: "r8", subject: "u" }] };
+    const res = comparePolicies(A, B);
+    const pinned = {}, current = {};
+    for (const c of COMPONENTS) { pinned[c] = "d-" + c; current[c] = "d-" + c; }
+    checks.f4PolicyDigestMismatchRefused = verifyComparisonResult(res,
+        { oldDigest: res.oldDigest, newDigest: res.newDigest,
+          comparatorVersion: res.comparatorVersion, oldPolicy: C, newPolicy: D },
+        new ComponentRegistry(pinned), current).ok === false;
 }
 
 const passed = Object.values(checks).every(Boolean);

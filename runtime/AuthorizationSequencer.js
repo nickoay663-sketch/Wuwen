@@ -15,8 +15,23 @@ function canonical(value) {
         }
         return JSON.stringify(value);
     }
-    if (value === null || typeof value !== "object") return JSON.stringify(value);
-    if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+    if (value === null || typeof value === "string" || typeof value === "boolean") {
+        return JSON.stringify(value);
+    }
+    if (typeof value !== "object") throw new Error("value-outside-canonical-domain");
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+            if (!(i in value)) throw new Error("sparse-array-outside-canonical-domain");
+        }
+        return "[" + value.map(canonical).join(",") + "]";
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+        throw new Error("non-plain-object-outside-canonical-domain");
+    }
+    if (Object.getOwnPropertySymbols(value).length) {
+        throw new Error("symbol-key-outside-canonical-domain");
+    }
     return "{" + Object.keys(value).sort()
         .map(k => JSON.stringify(k) + ":" + canonical(value[k])).join(",") + "}";
 }
@@ -72,6 +87,13 @@ class AuthorizationSequencer {
         if (epoch !== this.epoch) return { ok: false, reason: "stale-epoch-fenced" };
         const id = authorization && authorization.id;
         if (!id) return { ok: false, reason: "missing-authorization-id" };
+        if (typeof authorization.nonce !== "string" || !authorization.nonce ||
+            typeof authorization.executorId !== "string" || !authorization.executorId ||
+            typeof authorization.domainId !== "string" || !authorization.domainId ||
+            !Number.isSafeInteger(authorization.expiresAt) ||
+            authorization.expiresAt <= Date.now()) {
+            return { ok: false, reason: "voucher-required-field-missing-or-invalid" };
+        }
         if (this.consumed.has(id)) {
             return { ok: false, reason: "already-consumed", prior: this.consumed.get(id) };
         }
@@ -99,7 +121,7 @@ class AuthorizationSequencer {
     }
 
     // Executor-side voucher verification: any bound field change fails.
-    verifyVoucher(voucher, expected) {
+    verifyVoucher(voucher, expected, callerIdentity) {
         if (!voucher || !expected) return { ok: false, reason: "malformed-voucher" };
         const fields = ["authorizationId", "seq", "epoch", "intentDigest", "domainId", "nonce", "expiresAt", "executorId"];
         for (const f of fields) {
@@ -124,8 +146,11 @@ class AuthorizationSequencer {
         // voucher must not execute after failover; re-authorization required.
         if (voucher.epoch !== this.epoch) return { ok: false, reason: "stale-epoch-voucher-invalid" };
         if (this.revoked.has(voucher.authorizationId)) return { ok: false, reason: "revoked" };
-        if (voucher.expiresAt && Date.now() > voucher.expiresAt) {
-            return { ok: false, reason: "voucher-expired" };
+        if (!Number.isSafeInteger(voucher.expiresAt) || Date.now() > voucher.expiresAt) {
+            return { ok: false, reason: "voucher-expired-or-invalid" };
+        }
+        if (callerIdentity !== undefined && callerIdentity !== voucher.executorId) {
+            return { ok: false, reason: "caller-not-authorized-executor" };
         }
         return { ok: true };
     }
@@ -134,11 +159,23 @@ class AuthorizationSequencer {
         return this.consumed.get(authorizationId) || null;
     }
 
-    recordOutcome(authorizationId, outcome) {
+    recordOutcome(authorizationId, outcome, evidence) {
         const c = this.consumed.get(authorizationId);
-        if (!c) return { ok: false, reason: "unknown-authorization" };
+        if (!c) return { ok: false, reason: "not-consumed" };
+        const legal = {
+            "consumed-not-executed": ["started", "unknown", "failed", "succeeded"],
+            "started": ["unknown", "failed", "succeeded"],
+            "unknown": [],
+            "failed": [],
+            "succeeded": []
+        };
+        if (!(legal[c.outcome] || []).includes(outcome)) {
+            return { ok: false, reason: "illegal-outcome-transition", from: c.outcome, to: outcome };
+        }
+        c.outcomeEvents = c.outcomeEvents || [];
+        c.outcomeEvents.push({ outcome, evidence: evidence || null, seq: ++this.seq });
         c.outcome = outcome;
-        return { ok: true, outcome };
+        return { ok: true, outcome, history: c.outcomeEvents };
     }
 }
 

@@ -91,6 +91,10 @@ export function verifyComparisonResult(result, expected, registry, currentCompon
     }
     // Recompute: consumer does not trust the label alone.
     const recomputed = comparePolicies(expected.oldPolicy, expected.newPolicy, result.versions);
+    if (recomputed.oldDigest !== expected.oldDigest ||
+        recomputed.newDigest !== expected.newDigest) {
+        return { ok: false, reason: "policy-content-digest-mismatch" };
+    }
     if (recomputed.result !== result.result) {
         return { ok: false, reason: "result-label-mismatch" };
     }

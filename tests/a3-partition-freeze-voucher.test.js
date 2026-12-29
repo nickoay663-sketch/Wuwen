@@ -4,7 +4,7 @@ import AuthorizationSequencer, { digest } from "../runtime/AuthorizationSequence
 // Kept as three separate sections; not merged into one composite verdict.
 
 const checks = {};
-const auth = id => ({ id, intent: { action: "payment", amount: 50, to: "seller" }, domainId: "d1" });
+const auth = id => ({ id, intent: { action: "payment", amount: 50, to: "seller" }, domainId: "d1", nonce: "n-"+id, expiresAt: Date.now()+60000, executorId: "e1" });
 
 // A3-3: unreachable sequencer, old approval/epoch/cache cannot release.
 {

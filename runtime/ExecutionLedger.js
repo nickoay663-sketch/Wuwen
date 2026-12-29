@@ -32,7 +32,25 @@ class ExecutionLedger {
         return new ExecutionLedger(snapshot);
     }
 
+    bindSequencer(sequencer) { this.sequencer = sequencer; }
+
+    // Sole execution entrance when bound: voucher verified against
+    // current sequencer authority and caller identity, then committed.
+    commitWithVoucher(voucher, callerIdentity) {
+        if (!this.sequencer) return { ok: false, reason: "sequencer-not-bound" };
+        const v = this.sequencer.verifyVoucher(voucher, { ...voucher }, callerIdentity);
+        if (!v.ok) return v;
+        const c = this.consume({ id: voucher.authorizationId,
+            intent: { intentDigest: voucher.intentDigest },
+            domainId: voucher.domainId, target: voucher.target || null });
+        if (!c.ok && c.reason !== "already-consumed") return c;
+        this._viaVoucher = true;
+        try { return this.commitExecution(voucher.authorizationId, callerIdentity); }
+        finally { this._viaVoucher = false; }
+    }
+
     consume(authorization) {
+        if (this.sequencer) return { ok: false, reason: "direct-consume-bypasses-sequencer" };
         const id = authorization.id;
         if (this.authorizations.has(id)) {
             return { ok: false, reason: "already-consumed", record: this.authorizations.get(id) };
@@ -42,13 +60,17 @@ class ExecutionLedger {
             authorization_digest: digest(authorization.intent || {}),
             consumption_sequence: ++this.seq,
             consumer_identity: authorization.consumer || null,
-            domain_id: authorization.domainId || null
+            domain_id: authorization.domainId || null,
+            target: authorization.target || null
         };
         this.authorizations.set(id, record);
         return { ok: true, record };
     }
 
     commitExecution(authorizationId, executorIdentity) {
+        if (this.sequencer && !this._viaVoucher) {
+            return { ok: false, reason: "direct-commit-bypasses-sequencer" };
+        }
         if (!this.authorizations.has(authorizationId)) {
             return { ok: false, reason: "not-consumed" };
         }
@@ -81,6 +103,15 @@ class ExecutionLedger {
     recordEffect(executionId, target, receipt) {
         const e = this.executions.get(executionId);
         if (!e) return { ok: false, reason: "unknown-execution" };
+        const authRec = this.authorizations.get(e.authorization_id);
+        if (authRec && authRec.target && target !== authRec.target) {
+            return { ok: false, reason: "effect-target-mismatch" };
+        }
+        if (receipt && (typeof receipt !== "object" ||
+            receipt.execution_id !== executionId || receipt.target !== target ||
+            typeof receipt.source !== "string" || !receipt.source)) {
+            return { ok: false, reason: "receipt-not-bound" };
+        }
         if (e.execution_state !== "STARTED" && e.execution_state !== "RESULT_UNKNOWN") {
             return { ok: false, reason: "effect-before-start", state: e.execution_state };
         }
