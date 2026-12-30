@@ -103,7 +103,8 @@ test('TV-ERR-003 impact unknown freezes', () =>
 function auditEvent(key, seq, prev, type = 'COMMIT_ACCEPTED') {
   const rec = { eventId: 'ev-' + seq, governanceDomain: 'd-1',
     eventType: type, sequence: seq, previousEventDigest: prev,
-    stage: 'commit', verdict: 'VALID', evidenceRefs: [DG],
+    candidateDigest: DG, stage: 'commit', verdict: 'VALID',
+    errorCode: null, evidenceRefs: [DG],
     issuerKeyId: key.keyId };
   rec.signature = W.signRecord('WAL-AUDIT-EVENT', rec, key.privateKey);
   return rec;
@@ -177,7 +178,7 @@ test('SCHEMA remaining record types', () => {
     sequence: 1, stateDigest: DG, previousDigest: '0'.repeat(64),
     specificationDigest: DG, authorizationDigest: DG,
     revocationDigest: DG, freezeStatus: 'NOT_FROZEN',
-    issuerKeyId: k.keyId };
+    externalAnchorRef: null, issuerKeyId: k.keyId };
   head.signature = W.signRecord('WAL-GOVERNANCE-HEAD', head, k.privateKey);
   assert.strictEqual(
     W.verifySignedRecord('GovernanceStateHead', head, k.rawHex).verdict,

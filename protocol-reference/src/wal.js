@@ -23,6 +23,8 @@ function canonString(s) {
   let out = '"';
   for (const ch of s) {
     const c = ch.codePointAt(0);
+    if (c >= 0xd800 && c <= 0xdfff)
+      throw invalid('WAL-ERR-FMT-001', 'FMT-01', 'canonicalize:surrogate');
     if (ch === '"') out += '\\"';
     else if (ch === '\\') out += '\\\\';
     else if (c === 0x08) out += '\\b';
@@ -35,7 +37,9 @@ function canonString(s) {
   }
   return out + '"';
 }
-function canonicalize(v) {
+function canonicalize(v, depth = 0) {
+  if (depth > 64)
+    throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'canonicalize:depth');
   if (v === null) return 'null';
   if (v === true) return 'true';
   if (v === false) return 'false';
@@ -49,13 +53,13 @@ function canonicalize(v) {
   if (Array.isArray(v)) {
     if (v.length > 1024)
       throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'canonicalize');
-    return '[' + v.map(canonicalize).join(',') + ']';
+    return '[' + v.map(x => canonicalize(x, depth + 1)).join(',') + ']';
   }
   if (typeof v === 'object') {
     const keys = Object.keys(v).sort((a, b) =>
       Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));
     return '{' + keys.map(k => canonString(k) + ':' +
-      canonicalize(v[k])).join(',') + '}';
+      canonicalize(v[k], depth + 1)).join(',') + '}';
   }
   throw invalid('WAL-ERR-FMT-001', 'FMT-01', 'canonicalize');
 }
@@ -65,10 +69,15 @@ function canonicalize(v) {
 function parseStrict(text) {
   if (typeof text !== 'string')
     throw invalid('WAL-ERR-FMT-001', 'FMT-01', 'parse');
-  let i = 0;
+  let i = 0; let depth = 0;
   const fail = () => { throw invalid('WAL-ERR-FMT-001', 'FMT-01', 'parse'); };
   function ws() { /* canonical form has no whitespace */ }
   function parseValue() {
+    if (++depth > 64)
+      throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'parse:depth');
+    try { return parseValueInner(); } finally { depth--; }
+  }
+  function parseValueInner() {
     const ch = text[i];
     if (ch === '{') return parseObject();
     if (ch === '[') return parseArray();
@@ -180,7 +189,27 @@ function signRecord(domainSeparator, record, privateKey) {
     Buffer.from([0]), Buffer.from(canonicalize(record), 'utf8')]);
   return crypto.sign(null, msg, privateKey).toString('hex');
 }
+const SMALL_ORDER = new Set([
+  '0000000000000000000000000000000000000000000000000000000000000000',
+  '0100000000000000000000000000000000000000000000000000000000000000',
+  'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a',
+  'c9d3e85f5c1a3a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a',
+]);
+const ED25519_L = (1n << 252n) +
+  27742317777372353535851937790883648493n;
 function verifyRecord(domainSeparator, record, signatureHex, rawPubHex) {
+  if (SMALL_ORDER.has((rawPubHex || '').toLowerCase()))
+    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature:small-order');
+  if (/^[0-9a-f]{128}$/.test(signatureHex || '')) {
+    const sBytes = Buffer.from(signatureHex.slice(64), 'hex');
+    let sVal = 0n;
+    for (let i = 31; i >= 0; i--) sVal = (sVal << 8n) | BigInt(sBytes[i]);
+    if (sVal >= ED25519_L)
+      throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature:non-canonical-s');
+  }
   if (!/^[0-9a-f]{128}$/.test(signatureHex || ''))
     throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature');
   const msg = Buffer.concat([Buffer.from(domainSeparator, 'ascii'),
@@ -289,6 +318,10 @@ const SCHEMAS = {
 function checkField(name, spec, v, domain) {
   const [type, , enumName] = spec;
   const bad = () => { throw invalid('WAL-ERR-FMT-002', 'FMT-02', 'schema:' + name); };
+  if (type.endsWith('?')) {
+    if (v === null) return;
+    return checkField(name, [type.slice(0, -1), spec[1], enumName], v, domain);
+  }
   switch (type) {
     case 'ID': if (typeof v !== 'string' || !RE.ID.test(v)) bad(); break;
     case 'DG': case 'PK': case 'NC':
@@ -311,7 +344,8 @@ function checkField(name, spec, v, domain) {
       if (!Array.isArray(v) || v.some(x => !RE.ID.test(x))) bad(); break;
     case 'ARSCOPE': {
       if (!Array.isArray(v) || v.some(x => !ENUMS.scope.includes(x))) bad();
-      const sorted = [...new Set(v)].sort();
+      const sorted = [...new Set(v)].sort((a, b) =>
+        Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));
       if (JSON.stringify(sorted) !== JSON.stringify(v))
         throw invalid('WAL-ERR-FMT-001', 'FMT-01', 'schema:' + name);
       break;
@@ -340,10 +374,37 @@ function validateRecord(type, record) {
 function unsignedPart(record) {
   const { signature, ...rest } = record; return rest;
 }
-function verifySignedRecord(type, record, rawPubHex, expectedKeyId) {
+const RECORD_KEY_PURPOSE = {
+  GenesisTrustAnchor: 'GOVERNANCE',
+  GovernanceAuthorityRecord: 'GOVERNANCE',
+  GovernanceAuthorizationRecord: 'GOVERNANCE',
+  GovernanceDelegationRecord: 'GOVERNANCE',
+  GovernanceAuthorizationConsumption: 'GOVERNANCE',
+  GovernanceStateHead: 'GOVERNANCE',
+  SpecificationChangeRecord: 'GOVERNANCE',
+  ObservationManifest: 'EXTRACTION',
+  WitnessSignedRecord: 'WITNESS',
+  FreshnessChallenge: 'VERIFICATION',
+  FreshnessResponse: 'WITNESS',
+  AuditEvent: 'VERIFICATION',
+};
+function verifySignedRecord(type, record, rawPubHex, expectedKeyId,
+                            keyRegistry) {
   const { domain } = validateRecord(type, record);
-  const keyIdField = record.witnessKeyId || record.issuerKeyId ||
-    record.extractorKeyId;
+  const keyIdFields = ['witnessKeyId', 'issuerKeyId', 'extractorKeyId']
+    .filter(k => k in record);
+  if (keyIdFields.length !== 1)
+    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId:ambiguous');
+  const keyIdField = record[keyIdFields[0]];
+  if (keyRegistry) {
+    const entry = keyRegistry[keyIdField];
+    if (!entry)
+      throw unknown('WAL-ERR-KEY-104', 'WIT-SIG-04', 'key-registry');
+    if (entry.purpose !== RECORD_KEY_PURPOSE[type])
+      throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyPurpose');
+    if (entry.rawPubHex && entry.rawPubHex !== rawPubHex)
+      throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId');
+  }
   if (expectedKeyId && keyIdField !== expectedKeyId)
     throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId');
   if (keyIdFromRaw(Buffer.from(rawPubHex, 'hex')) !== keyIdField)
@@ -475,6 +536,11 @@ function validateSpecChange(change, ctx) {
       change.changeClassification !== 'REMOVAL' &&
       change.changeClassification !== 'RELAXATION')
     throw invalid('WAL-ERR-SPC-104', 'SPC-04', 'spec');
+  if ((change.changeClassification === 'SEMANTIC_REINTERPRETATION' ||
+       change.changeClassification === 'REMOVAL' ||
+       change.changeClassification === 'RELAXATION') &&
+      ctx.higherReview !== true)
+    throw invalid('WAL-ERR-SPC-103', 'SPC-03', 'spec:higher-review');
   if (ctx.impactKnown !== true)
     throw unknown('WAL-ERR-SPC-108', 'SPC-08', 'spec');
   if (ctx.authorized !== true)

@@ -111,7 +111,32 @@ def _decodepoint(s):
     if x & 1 != sign:
         x = _q - x
     return [x, y]
+_SMALL_ORDER = {
+    "00" * 32, "01" + "00" * 31,
+    "ec" + "ff" * 30 + "7f", "ed" + "ff" * 30 + "7f",
+    "ee" + "ff" * 30 + "7f",
+}
+def parse_strict(text):
+    # strict JSON: duplicate keys, floats, non-canonical escapes
+    # and non-canonical byte form are rejected (FMT-01)
+    def no_dupes(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValueError("WAL-ERR-FMT-001")
+            obj[k] = v
+        return obj
+    def no_float(x):
+        raise ValueError("WAL-ERR-FMT-001")
+    v = json.loads(text, object_pairs_hook=no_dupes,
+                   parse_float=no_float, parse_constant=no_float)
+    if canon(v) != text:
+        raise ValueError("WAL-ERR-FMT-001")
+    return v
+
 def ed25519_verify(sig_hex, msg, pub_hex):
+    if pub_hex.lower() in _SMALL_ORDER:
+        return False
     sig = bytes.fromhex(sig_hex)
     pub = bytes.fromhex(pub_hex)
     if len(sig) != 64 or len(pub) != 32:

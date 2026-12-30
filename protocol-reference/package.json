@@ -4,6 +4,6 @@
   "private": true,
   "type": "commonjs",
   "scripts": {
-    "test": "node --test tests/vectors.test.js tests/vectors2.test.js"
+    "test": "node --test tests/vectors.test.js tests/vectors2.test.js tests/remediation1.test.js"
   }
 }

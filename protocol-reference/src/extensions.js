@@ -22,6 +22,7 @@ Object.assign(W.SCHEMAS, {
     governanceId:['ID',1], rootAnchorRef:['DG',1], authoritySubject:['ID',1],
     authorityScope:['ARSCOPE',1], authorityConstraints:['ARSCOPE',1],
     validFrom:['SQ',1], validUntil:['SQ',1], authorityEpoch:['EP',1],
+    previousAuthorityRef:['DG?',1],
     revocationStatus:['EN',1,'revocationStatus'],
     authorizationEvidence:['ARDG',1], issuerKeyId:['DG',1],
     signature:['SG',1] } },
@@ -35,12 +36,14 @@ Object.assign(W.SCHEMAS, {
     stateDigest:['DG',1], previousDigest:['DG',1],
     specificationDigest:['DG',1], authorizationDigest:['DG',1],
     revocationDigest:['DG',1], freezeStatus:['EN',1,'freezeStatus'],
+    externalAnchorRef:['DG?',1],
     issuerKeyId:['DG',1], signature:['SG',1] } },
   AuditEvent: { domain: 'WAL-AUDIT-EVENT', fields: {
     eventId:['ID',1], governanceDomain:['ID',1],
     eventType:['EN',1,'eventType'], sequence:['SQ',1],
-    previousEventDigest:['DG',1], stage:['ID',1],
-    verdict:['EN',1,'verdict'], evidenceRefs:['ARDG',1],
+    previousEventDigest:['DG',1], candidateDigest:['DG?',1],
+    stage:['ID',1], verdict:['EN',1,'verdict'],
+    errorCode:['STR?',1], evidenceRefs:['ARDG',1],
     issuerKeyId:['DG',1], signature:['SG',1] } },
 });
 
@@ -157,8 +160,8 @@ function transition(machine, state, event) {
 
 // ---- append-only audit log (hash-chained, file-persisted) ----
 class AuditLog {
-  constructor(file) {
-    this.file = file; this.events = [];
+  constructor(file, keyRegistry) {
+    this.file = file; this.events = []; this.keyRegistry = keyRegistry;
     if (file && fs.existsSync(file)) {
       const lines = fs.readFileSync(file, 'utf8').split('\n')
         .filter(Boolean);
@@ -178,10 +181,25 @@ class AuditLog {
     if (event.previousEventDigest !== this.headDigest())
       throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:chain');
     W.validateRecord('AuditEvent', event);
+    this.verifyEventSignature(event);
     this.events.push(event);
     if (this.file)
       fs.appendFileSync(this.file, W.canonicalize(event) + '\n');
     return { verdict: 'VALID', head: this.headDigest() };
+  }
+  verifyEventSignature(e) {
+    if (!this.keyRegistry) return; // caller must supply registry
+    const entry = this.keyRegistry[e.issuerKeyId];
+    if (!entry)
+      throw unknown('WAL-ERR-KEY-104', 'WIT-SIG-04', 'audit:key');
+    W.verifySignedRecord('AuditEvent', e, entry.rawPubHex,
+      undefined, this.keyRegistry);
+  }
+  verifyAgainstAnchor(anchoredHeadDigest, anchoredCount) {
+    const v = this.verify();
+    if (v.head !== anchoredHeadDigest || v.count !== anchoredCount)
+      throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:truncation');
+    return v;
   }
   verify() {
     let prev = '0'.repeat(64);
@@ -189,6 +207,7 @@ class AuditLog {
       if (e.sequence !== idx + 1 || e.previousEventDigest !== prev)
         throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:verify');
       W.validateRecord('AuditEvent', e);
+      this.verifyEventSignature(e);
       prev = W.digestRecord('WAL-AUDIT-EVENT', W.unsignedPart(e));
     });
     return { verdict: 'VALID', count: this.events.length, head: prev };
@@ -204,6 +223,22 @@ class PersistentChallengeStore {
         this.consumed.add(l);
   }
   consume(challenge, response, ctx) {
+    const lockFile = this.file ? this.file + '.lock' : null;
+    let lockFd = null;
+    if (lockFile) {
+      try { lockFd = fs.openSync(lockFile, 'wx'); }
+      catch { throw unknown('WAL-ERR-FRS-108', 'FRS-08', 'freshness:lock'); }
+      // re-read consumed set inside lock (cross-process TOCTOU)
+      this.consumed = new Set(fs.existsSync(this.file)
+        ? fs.readFileSync(this.file, 'utf8').split('\n').filter(Boolean)
+        : []);
+    }
+    try { return this.consumeLocked(challenge, response, ctx); }
+    finally {
+      if (lockFd !== null) { fs.closeSync(lockFd); fs.unlinkSync(lockFile); }
+    }
+  }
+  consumeLocked(challenge, response, ctx) {
     if (this.consumed.has(challenge.challengeId))
       throw invalid('WAL-ERR-FRS-104', 'FRS-04', 'freshness');
     const inner = new W.ChallengeStore();
@@ -328,3 +363,105 @@ module.exports = {
   validateObservation, historicalSignatureUse, runtimeMeasurement,
   independenceClaim, errorCorrection,
 };
+
+// ---- remediation additions (external attack round 1) ----
+// C1: persistent one-time authorization consumption ledger
+class ConsumptionLedger {
+  constructor(file) {
+    this.file = file; this.consumed = new Set();
+    if (file && fs.existsSync(file))
+      for (const l of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean))
+        this.consumed.add(l);
+  }
+  validateAndConsume(auth, ctx) {
+    const key = auth.authorizationId + ':' + ctx.actionId;
+    if (this.consumed.has(key))
+      throw invalid('WAL-ERR-GOV-117', 'GOV-17', 'consumption');
+    const r = W.validateCurrentAuthorization(auth,
+      { ...ctx, consumed: false });
+    this.consumed.add(key);
+    if (this.file) fs.appendFileSync(this.file, key + '\n');
+    return r;
+  }
+}
+// C2: guarded transition (compromise-related suspension)
+function guardedTransition(machine, state, event, ctx = {}) {
+  if (machine === 'authorization' && state === 'REVALIDATION' &&
+      event === 'pass' && ctx.compromiseRelated)
+    throw invalid('WAL-ERR-GOV-119', 'GOV-19', 'authorization');
+  return transition(machine, state, event);
+}
+// D1: delegation graph with alias equivalence + revocation closure
+class DelegationGraph {
+  constructor(aliasMap = {}) {
+    this.alias = aliasMap; this.edges = []; this.revoked = new Set();
+  }
+  canon(id) {
+    let cur = id; const seen = new Set();
+    while (this.alias[cur] && !seen.has(cur)) {
+      seen.add(cur); cur = this.alias[cur];
+    }
+    return cur;
+  }
+  addEdge(from, to) {
+    const a = this.canon(from), b = this.canon(to);
+    W.checkDelegationGraph([...this.edges, [a, b]]);
+    this.edges.push([a, b]);
+    return { verdict: 'VALID' };
+  }
+  revoke(root) {
+    const start = this.canon(root);
+    const closure = new Set([start]); const queue = [start];
+    while (queue.length) {
+      const n = queue.shift();
+      for (const [a, b] of this.edges)
+        if (a === n && !closure.has(b)) { closure.add(b); queue.push(b); }
+    }
+    for (const n of closure) this.revoked.add(n);
+    return { verdict: 'VALID', revokedClosure: [...closure] };
+  }
+  assertActive(id) {
+    if (this.revoked.has(this.canon(id)))
+      throw invalid('WAL-ERR-CON-106', 'CON-06', 'delegation');
+    return { verdict: 'VALID' };
+  }
+}
+// E1: stateful witness domain (fork freezes, audit hook)
+class WitnessDomain {
+  constructor(ctx, onAudit) {
+    this.ctx = ctx; this.head = null; this.frozen = false;
+    this.onAudit = onAudit || (() => {});
+  }
+  advance(next) {
+    if (this.frozen)
+      throw frozen('WAL-ERR-CON-105', 'CON-05', 'witness');
+    try {
+      const r = W.validateWitnessAdvance(this.head, next, this.ctx);
+      this.head = next;
+      this.onAudit({ type: 'COMMIT_ACCEPTED', seq: next.monotonicSeq });
+      return r;
+    } catch (e) {
+      if (e.verdict === 'CONFLICT') {
+        this.frozen = true;
+        this.onAudit({ type: 'FORK_DETECTED', seq: next.monotonicSeq });
+      } else {
+        this.onAudit({ type: e.verdict === 'UNKNOWN'
+          ? 'UNKNOWN' : 'COMMIT_REJECTED', seq: next.monotonicSeq });
+      }
+      throw e;
+    }
+  }
+}
+// H2: UNKNOWN enforcement wrapper (never converts to success)
+function guardedExecute(fn, onAudit) {
+  try { return { ok: true, result: fn() }; }
+  catch (e) {
+    if (onAudit) onAudit({ verdict: e.verdict, code: e.code });
+    return { ok: false, verdict: e.verdict || 'UNKNOWN',
+             code: e.code || 'WAL-ERR-GEN-001' };
+  }
+}
+Object.assign(module.exports, {
+  ConsumptionLedger, guardedTransition, DelegationGraph,
+  WitnessDomain, guardedExecute,
+});
