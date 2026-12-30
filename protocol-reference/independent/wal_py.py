@@ -54,10 +54,14 @@ def canon(v, _depth=0):
                 out += ch
         return out + '"'
     if isinstance(v, list):
+        if _depth >= 64:
+            raise ValueError("WAL-ERR-FMT-006")
         if len(v) > 1024:
             raise ValueError("WAL-ERR-FMT-006")
         return "[" + ",".join(canon(x, _depth + 1) for x in v) + "]"
     if isinstance(v, dict):
+        if _depth >= 64:
+            raise ValueError("WAL-ERR-FMT-006")
         keys = sorted(v.keys(), key=lambda k: k.encode("utf-8"))
         return "{" + ",".join(canon(k, _depth + 1) + ":" + canon(v[k], _depth + 1)
                               for k in keys) + "}"
@@ -112,6 +116,8 @@ def _decodepoint(s):
     y = _decodeint(s) & ((1 << 255) - 1)
     sign = (s[31] >> 7) & 1
     x = _xrecover(y)
+    if x == 0 and sign == 1:
+        return None  # invalid encoding: x=0 with sign bit set
     if x & 1 != sign:
         x = _q - x
     return [x, y]
@@ -144,8 +150,13 @@ def parse_strict(text):
             if depth > 64:
                 raise ValueError("WAL-ERR-FMT-006")
         elif ch in "]}": depth -= 1
-    v = json.loads(text, object_pairs_hook=no_dupes,
-                   parse_float=no_float, parse_constant=no_float)
+    try:
+        v = json.loads(text, object_pairs_hook=no_dupes,
+                       parse_float=no_float, parse_constant=no_float)
+    except ValueError as e:
+        if str(e).startswith("WAL-ERR-"):
+            raise
+        raise ValueError("WAL-ERR-FMT-001")
     if canon(v) != text:
         raise ValueError("WAL-ERR-FMT-001")
     return v
@@ -157,6 +168,8 @@ def _prime_order_point(raw):
     if y >= _q:
         return None
     P = _decodepoint(raw)
+    if P is None:
+        return None
     # on-curve check: -x^2 + y^2 == 1 + d x^2 y^2 (mod q)
     x, yy = P
     if (-x * x + yy * yy - 1 - _d * x * x * yy * yy) % _q != 0:
@@ -168,6 +181,11 @@ def _prime_order_point(raw):
     return P
 
 def ed25519_verify(sig_hex, msg, pub_hex):
+    import re
+    if not re.fullmatch(r"[0-9a-f]{128}", sig_hex or ""):
+        return False
+    if not re.fullmatch(r"[0-9a-f]{64}", pub_hex or ""):
+        return False
     sig = bytes.fromhex(sig_hex)
     pub = bytes.fromhex(pub_hex)
     if len(sig) != 64 or len(pub) != 32:
@@ -190,7 +208,38 @@ def verify_signed(domain, record, signature_hex, pub_hex):
     return ed25519_verify(signature_hex, msg, pub_hex)
 
 # ---------- core verdict rules (independent restatement) ----------
+_SCOPES = {"MODIFY_SPEC", "APPROVE_VERIFIER", "MIGRATE_ROOT",
+           "ROTATE_KEY", "START_RECOVERY", "UNFREEZE", "DELEGATE",
+           "EXECUTE"}
 def delegation_verdict(parent, child):
+    if parent.get("status") is None:  # covers missing and null
+        return ("UNKNOWN", "WAL-ERR-DEL-111")
+    if parent.get("status") != "ACTIVE":
+        if parent.get("status") == "REVOKED":
+            return ("INVALID", "WAL-ERR-CON-106")
+        return ("UNKNOWN", "WAL-ERR-DEL-111")
+    for rec, fields in ((parent, ("domain", "purpose")),
+                        (child, ("governanceDomain", "delegatedPurpose"))):
+        for f in fields:
+            if not isinstance(rec.get(f), str) or not rec[f]:
+                return ("UNKNOWN", "WAL-ERR-DEL-111")
+    for rec, f in ((parent, "epoch"), (child, "parentEpoch")):
+        if not isinstance(rec.get(f), int) or isinstance(rec.get(f), bool):
+            return ("UNKNOWN", "WAL-ERR-DEL-111")
+    for rec in (parent, child):
+        for f in ("validFrom", "validUntil"):
+            if not isinstance(rec.get(f), int) or isinstance(rec.get(f), bool) \
+                    or abs(rec[f]) > 9007199254740991:
+                return ("UNKNOWN", "WAL-ERR-DEL-111")
+    if not isinstance(child.get("delegatedScope"), list) or \
+            not isinstance(parent.get("scope"), list):
+        return ("UNKNOWN", "WAL-ERR-DEL-101")
+    if not child["delegatedScope"] or \
+            any(not isinstance(x, str) for x in child["delegatedScope"]) or \
+            any(not isinstance(x, str) for x in parent["scope"]):
+        return ("UNKNOWN", "WAL-ERR-DEL-101")
+    if any(x not in _SCOPES for x in child["delegatedScope"]):
+        return ("UNKNOWN", "WAL-ERR-DEL-101")
     if parent.get("status") == "REVOKED":
         return ("INVALID", "WAL-ERR-CON-106")
     if child["governanceDomain"] != parent["domain"]:

@@ -90,7 +90,8 @@ test('RA7 witness freeze persists across restart with stateFile', () => {
   const stateFile = path.join(tmp(), 'witness-state.json');
   const k = makeKey();
   const ctx = { domain: 'example-domain', purpose: 'WITNESS_COMMITMENT',
-    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true };
+    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true,
+    keyRegistry: { [k.keyId]: { rawPubHex: k.rawHex, purpose: 'WITNESS' } } };
   const dom = new X.WitnessDomain(ctx, () => {}, stateFile);
   dom.advance(signedWitness(k));
   expectError(() => dom.advance(signedWitness(k,
@@ -130,4 +131,224 @@ test('RA1 python prescan ignores brackets inside strings', () => {
     'print(len(p.parse_strict(chr(34) + "[" * 200 + chr(34))))'],
     { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
   assert.strictEqual(out.trim(), '200');
+});
+test('RA1 python unbalanced brackets map to FMT-001', () => {
+  const out = execFileSync('python3', ['-c',
+    'import sys; sys.path.insert(0, "independent"); import wal_py as p;' +
+    '\nfor s in ["]" * 100, "{\\"a\\":1}}"]:' +
+    '\n try: p.parse_strict(s); print("ACCEPT")' +
+    '\n except ValueError as e: print(e)'],
+    { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.strictEqual(out.trim(), 'WAL-ERR-FMT-001\nWAL-ERR-FMT-001');
+});
+test('GPT R2-03 delegation internals not publicly mutable', () => {
+  const g = new X.DelegationGraph({});
+  g.addEdge('a', 'b'); g.revoke('a');
+  assert.strictEqual(g.edges, undefined);
+  assert.strictEqual(g.revoked, undefined);
+  expectError(() => g.assertActive('b'), 'WAL-ERR-CON-106', 'INVALID');
+});
+test('GPT R2-04 file anchor rejects malformed input', () => {
+  const a = new X.FileAnchor(path.join(tmp(), 'anchor.json'));
+  expectError(() => a.advance(-1, DG), 'WAL-ERR-FMT-002', 'INVALID');
+  expectError(() => a.advance(1.5, DG), 'WAL-ERR-FMT-002', 'INVALID');
+  expectError(() => a.advance(1, 'xyz'), 'WAL-ERR-FMT-002', 'INVALID');
+});
+test('GPT R2-01 witness second instance sees first head', () => {
+  const stateFile = path.join(tmp(), 'witness-state.json');
+  const k = makeKey();
+  const ctx = { domain: 'example-domain', purpose: 'WITNESS_COMMITMENT',
+    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true,
+    keyRegistry: { [k.keyId]: { rawPubHex: k.rawHex, purpose: 'WITNESS' } } };
+  const a = new X.WitnessDomain(ctx, () => {}, stateFile);
+  const b = new X.WitnessDomain(ctx, () => {}, stateFile);
+  a.advance(signedWitness(k));
+  // b was constructed before a advanced; fork attempt must conflict
+  expectError(() => b.advance(signedWitness(k,
+    { aggregateStateDigest: 'e'.repeat(64) })),
+    'WAL-ERR-CON-101', 'CONFLICT');
+});
+test('CLAUDE python identity-with-sign forgery rejected', () => {
+  const out = execFileSync('python3', ['-c',
+    'import sys; sys.path.insert(0, "independent"); import wal_py as p;' +
+    'print(p.ed25519_verify("58"+"66"*31+"01"+"00"*31, b"anything",' +
+    ' "01"+"00"*30+"80"))'],
+    { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.strictEqual(out.trim(), 'False');
+});
+test('CLAUDE newline actionId rejected, anchor {} rejected', () => {
+  const file = path.join(tmp(), 'consumed.txt');
+  const auth = { authorizationId: 'auth-1', subjectId: 's-1',
+    governanceDomain: 'd-1', purpose: 'EXECUTION', governanceEpoch: 1,
+    validFrom: 1, validUntil: 9, authorityScope: ['EXECUTE'],
+    revocationStatus: 'ACTIVE' };
+  const ctx = { actionId: 'act\nx', subjectId: 's-1', scope: ['EXECUTE'],
+    purpose: 'EXECUTION', domain: 'd-1', epoch: 1, seq: 5,
+    revocationKnown: true, dependenciesValid: true };
+  expectError(() => new X.ConsumptionLedger(file)
+    .validateAndConsume(auth, ctx), 'WAL-ERR-FMT-002', 'INVALID');
+  const af = path.join(tmp(), 'anchor.json');
+  const anchor = new X.FileAnchor(af);
+  anchor.advance(100, DG);
+  fs.writeFileSync(af, '{}\n');
+  expectError(() => anchor.advance(1, DG), 'WAL-ERR-FRS-108', 'UNKNOWN');
+  expectError(() => anchor.advance(1, [DG]), 'WAL-ERR-FMT-002', 'INVALID');
+});
+test('CLAUDE witness advance requires valid signature', () => {
+  const k = makeKey();
+  const ctx = { domain: 'example-domain', purpose: 'WITNESS_COMMITMENT',
+    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true,
+    keyRegistry: { [k.keyId]: { rawPubHex: k.rawHex,
+      purpose: 'WITNESS' } } };
+  const dom = new X.WitnessDomain(ctx, () => {});
+  const forged = signedWitness(k); forged.signature = 'f'.repeat(128);
+  expectError(() => dom.advance(forged), 'WAL-ERR-FMT-005', 'INVALID');
+  const badSeq = signedWitness(k, { monotonicSeq: '1' });
+  expectError(() => dom.advance(badSeq), 'WAL-ERR-FMT-002', 'INVALID');
+});
+test('CLAUDE schema prototype fields and nested arrays rejected', () => {
+  const k = makeKey(); const r = signedWitness(k);
+  r.constructor = 1;
+  expectError(() => W.validateRecord('WitnessSignedRecord', r),
+    'WAL-ERR-FMT-001', 'INVALID');
+  const r2 = signedWitness(k, { dependencyManifestDigest: DG });
+  r2.observationDigest = DG;
+  const head = { governanceDomain: 'd-1', governanceEpoch: 1, sequence: 1,
+    stateDigest: DG, previousDigest: '0'.repeat(64),
+    specificationDigest: DG, authorizationDigest: DG,
+    revocationDigest: DG, freezeStatus: 'NOT_FROZEN',
+    externalAnchorRef: [[DG]], issuerKeyId: k.keyId,
+    signature: 'b'.repeat(128) };
+  expectError(() => W.validateRecord('GovernanceStateHead', head),
+    'WAL-ERR-FMT-002', 'INVALID');
+});
+test('CLAUDE guardedExecute async UNKNOWN not ok', async () => {
+  const r = await X.guardedExecute(async () => {
+    throw new W.WalError('WAL-ERR-GEN-001', 'UNKNOWN', 'GEN-00', 'x');
+  });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.verdict, 'UNKNOWN');
+});
+test('CLAUDE2 partial-line ledger fails closed UNKNOWN', () => {
+  const file = path.join(tmp(), 'consumed.txt');
+  fs.writeFileSync(file, 'auth-1:act-1'); // no trailing newline
+  expectError(() => new X.ConsumptionLedger(file),
+    'WAL-ERR-GOV-117', 'UNKNOWN');
+});
+test('CLAUDE2 challengeId non-string rejected', () => {
+  const store = new X.PersistentChallengeStore(
+    path.join(tmp(), 'ch.txt'));
+  expectError(() => store.consume({ challengeId: 5 }, {}, {}),
+    'WAL-ERR-FMT-002', 'INVALID');
+  expectError(() => store.consume({ challengeId: ['c-1'] }, {}, {}),
+    'WAL-ERR-FMT-002', 'INVALID');
+});
+test('CLAUDE2 missing validUntil UNKNOWN, string switch rejected', () => {
+  const auth = { authorizationId: 'auth-1', subjectId: 's-1',
+    governanceDomain: 'd-1', purpose: 'EXECUTION', governanceEpoch: 1,
+    validFrom: 1, authorityScope: ['EXECUTE'], revocationStatus: 'ACTIVE' };
+  const ctx = { subjectId: 's-1', scope: ['EXECUTE'],
+    purpose: 'EXECUTION', domain: 'd-1', epoch: 1, seq: 5,
+    revocationKnown: true, dependenciesValid: true, consumed: false };
+  expectError(() => W.validateCurrentAuthorization(auth, ctx),
+    'WAL-ERR-GOV-115', 'UNKNOWN');
+  const k = makeKey();
+  const dom = new X.WitnessDomain({ domain: 'example-domain',
+    purpose: 'WITNESS_COMMITMENT', epoch: 1, keyStatus: 'ACTIVE',
+    observationComplete: true, allowUnverifiedAdvance: 'false' }, () => {});
+  expectError(() => dom.advance(signedWitness(k)),
+    'WAL-ERR-KEY-104', 'UNKNOWN');
+});
+test('CLAUDE2 sparse array and throw null', () => {
+  const sparse = [DG]; sparse.length = 3;
+  expectError(() => W.canonicalize({ a: sparse }),
+    'WAL-ERR-FMT-001', 'INVALID');
+  const r = X.guardedExecute(() => { throw null; });
+  assert.strictEqual(r.ok, false);
+});
+test('CLAUDE2 recovery transitions require evidence', () => {
+  expectError(() => X.guardedTransition('genesis', 'COMPROMISED',
+    'migrate_authorized', {}), 'WAL-ERR-GOV-115', 'UNKNOWN');
+  assert.strictEqual(X.guardedTransition('genesis', 'COMPROMISED',
+    'migrate_authorized', { migrationAuthorized: true }), 'VERIFIED');
+  expectError(() => X.guardedTransition('authorization', 'UNKNOWN',
+    'adjudicate_active', {}), 'WAL-ERR-GOV-115', 'UNKNOWN');
+});
+test('CLAUDE3 replay old record rejects without freezing', () => {
+  const k = makeKey();
+  const ctx = { domain: 'example-domain', purpose: 'WITNESS_COMMITMENT',
+    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true,
+    keyRegistry: { [k.keyId]: { rawPubHex: k.rawHex, purpose: 'WITNESS' } } };
+  const dom = new X.WitnessDomain(ctx, () => {});
+  const r1 = signedWitness(k);
+  dom.advance(r1);
+  const r2 = signedWitness(k, { monotonicSeq: 2,
+    previousStateDigest: DG, aggregateStateDigest: 'b'.repeat(64) });
+  dom.advance(r2);
+  expectError(() => dom.advance(r1), 'WAL-ERR-CON-102', 'INVALID');
+  assert.strictEqual(dom.frozen, false);
+  const r3 = signedWitness(k, { monotonicSeq: 3,
+    previousStateDigest: 'b'.repeat(64),
+    aggregateStateDigest: 'c'.repeat(64) });
+  assert.strictEqual(dom.advance(r3).verdict, 'VALID');
+});
+test('CLAUDE3 missing identity fields and bad keyStatus', () => {
+  expectError(() => W.validateCurrentAuthorization(
+    { revocationStatus: 'ACTIVE', validFrom: 1, validUntil: 9,
+      authorityScope: [] },
+    { seq: 5, revocationKnown: true, dependenciesValid: true,
+      consumed: false, scope: [] }),
+    'WAL-ERR-GOV-115', 'UNKNOWN');
+  const k = makeKey();
+  const ctx = { domain: 'example-domain', purpose: 'WITNESS_COMMITMENT',
+    epoch: 1, keyStatus: 'COMPROMISED', observationComplete: true,
+    keyRegistry: { [k.keyId]: { rawPubHex: k.rawHex, purpose: 'WITNESS' } } };
+  expectError(() => new X.WitnessDomain(ctx, () => {})
+    .advance(signedWitness(k)), 'WAL-ERR-KEY-108', 'FROZEN');
+});
+test('CLAUDE4 wrong-domain old record rejects without freezing', () => {
+  const k = makeKey();
+  const ctx = { domain: 'example-domain', purpose: 'WITNESS_COMMITMENT',
+    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true,
+    keyRegistry: { [k.keyId]: { rawPubHex: k.rawHex, purpose: 'WITNESS' } } };
+  const dom = new X.WitnessDomain(ctx, () => {});
+  dom.advance(signedWitness(k));
+  const alien = signedWitness(k, { governanceDomain: 'other-domain',
+    aggregateStateDigest: 'e'.repeat(64) });
+  expectError(() => dom.advance(alien), 'WAL-ERR-KEY-103', 'INVALID');
+  assert.strictEqual(dom.frozen, false);
+});
+test('CLAUDE4 parent status allowlist', () => {
+  const parent = { status: 'SUSPENDED', domain: 'd-1',
+    purpose: 'EXECUTION', epoch: 1, validFrom: 1, validUntil: 9,
+    scope: ['EXECUTE'] };
+  const child = { governanceDomain: 'd-1', parentEpoch: 1,
+    delegatedScope: ['EXECUTE'], delegatedPurpose: 'EXECUTION',
+    validFrom: 1, validUntil: 9 };
+  expectError(() => W.validateDelegation(parent, child),
+    'WAL-ERR-DEL-111', 'UNKNOWN');
+});
+test('CLAUDE5 scope string substring attack rejected', () => {
+  const auth = { authorizationId: 'auth-1', subjectId: 's-1',
+    governanceDomain: 'd-1', purpose: 'EXECUTION', governanceEpoch: 1,
+    validFrom: 1, validUntil: 9, authorityScope: 'EXECUTE',
+    revocationStatus: 'ACTIVE' };
+  const ctx = { subjectId: 's-1', scope: ['EXEC'], purpose: 'EXECUTION',
+    domain: 'd-1', epoch: 1, seq: 5, revocationKnown: true,
+    dependenciesValid: true, consumed: false };
+  expectError(() => W.validateCurrentAuthorization(auth, ctx),
+    'WAL-ERR-GOV-116', 'INVALID');
+});
+test('CLAUDE5 legacy v1 state replay does not freeze', () => {
+  const stateFile = path.join(tmp(), 'witness-state.json');
+  const k = makeKey();
+  const ctx = { domain: 'example-domain', purpose: 'WITNESS_COMMITMENT',
+    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true,
+    keyRegistry: { [k.keyId]: { rawPubHex: k.rawHex, purpose: 'WITNESS' } } };
+  const r1 = signedWitness(k);
+  fs.writeFileSync(stateFile, W.canonicalize(
+    { head: r1, frozen: false, history: { 1: DG } }) + '\n');
+  const dom = new X.WitnessDomain(ctx, () => {}, stateFile);
+  expectError(() => dom.advance(r1), 'WAL-ERR-CON-102', 'INVALID');
+  assert.strictEqual(dom.frozen, false);
 });

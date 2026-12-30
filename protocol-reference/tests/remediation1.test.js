@@ -94,7 +94,8 @@ test('D1 alias cycle + revocation closure', () => {
 test('E1 witness fork freezes domain + audit hook', () => {
   const k = makeKey(); const events = [];
   const ctx = { domain: 'example-domain', purpose: 'WITNESS_COMMITMENT',
-    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true };
+    epoch: 1, keyStatus: 'ACTIVE', observationComplete: true,
+    keyRegistry: { [k.keyId]: { rawPubHex: k.rawHex, purpose: 'WITNESS' } } };
   const dom = new X.WitnessDomain(ctx, e => events.push(e.type));
   dom.advance(signedWitness(k));
   expectError(() => dom.advance(signedWitness(k,

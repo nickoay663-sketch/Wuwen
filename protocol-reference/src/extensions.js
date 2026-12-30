@@ -29,6 +29,18 @@ function writeAll(fd, text) {
   const buf = Buffer.from(text, 'utf8'); let off = 0;
   while (off < buf.length) off += fs.writeSync(fd, buf, off);
 }
+function readLinesChecked(file, code, clause) {
+  const text = fs.readFileSync(file, 'utf8');
+  if (text.length && !text.endsWith('\n'))
+    throw unknown(code, clause, 'partial-line:unknown');
+  return text.split('\n').filter(Boolean);
+}
+function safeAuditHook(onAudit, ev) {
+  try {
+    const r = onAudit && onAudit(ev);
+    if (r && typeof r.catch === 'function') r.catch(() => {});
+  } catch { /* audit hook cannot veto or crash the caller */ }
+}
 function appendDurable(file, line) {
   const fd = fs.openSync(file, 'a');
   try { writeAll(fd, line); fs.fsyncSync(fd); }
@@ -190,43 +202,44 @@ function transition(machine, state, event) {
 
 // ---- append-only audit log (hash-chained, file-persisted) ----
 class AuditLog {
+  #events = [];
   // Production mode requires keyRegistry; without it construction is
   // UNKNOWN unless opts.allowUnverified is set explicitly (test mode).
   constructor(file, keyRegistry, opts = {}) {
-    if (!keyRegistry && !opts.allowUnverified)
+    if (!keyRegistry && opts.allowUnverified !== true)
       throw unknown('WAL-ERR-KEY-104', 'WIT-SIG-04',
         'audit:key-registry-required');
-    this.file = file; this.events = []; this.keyRegistry = keyRegistry;
+    this.file = file; this.keyRegistry = keyRegistry;
     if (file && fs.existsSync(file)) {
-      const lines = fs.readFileSync(file, 'utf8').split('\n')
-        .filter(Boolean);
-      this.events = lines.map(l => W.parseStrict(l));
+      const lines = readLinesChecked(file, 'WAL-ERR-VER-112', 'VER-12');
+      this.#events = lines.map(l => W.parseStrict(l));
       this.verify();
     }
   }
+  get events() { return structuredClone(this.#events); }
   headDigest() {
-    if (!this.events.length) return '0'.repeat(64);
+    if (!this.#events.length) return '0'.repeat(64);
     return W.digestRecord('WAL-AUDIT-EVENT',
-      W.unsignedPart(this.events[this.events.length - 1]));
+      W.unsignedPart(this.#events[this.#events.length - 1]));
   }
   append(event) {
     return withFileLock(this.file, 'WAL-ERR-VER-112', 'VER-12', () => {
       if (this.file && fs.existsSync(this.file)) {
         // reload inside lock: another process may have appended
-        this.events = fs.readFileSync(this.file, 'utf8').split('\n')
-          .filter(Boolean).map(l => W.parseStrict(l));
+        this.#events = readLinesChecked(this.file,
+          'WAL-ERR-VER-112', 'VER-12').map(l => W.parseStrict(l));
         this.verify();
       }
-      const expectedSeq = this.events.length + 1;
+      const expectedSeq = this.#events.length + 1;
       if (event.sequence !== expectedSeq)
         throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:sequence');
       if (event.previousEventDigest !== this.headDigest())
         throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:chain');
       W.validateRecord('AuditEvent', event);
       this.verifyEventSignature(event);
-      this.events.push(event);
       if (this.file)
         appendDurable(this.file, W.canonicalize(event) + '\n');
+      this.#events.push(event); // only after durable write succeeds
       return { verdict: 'VALID', head: this.headDigest() };
     });
   }
@@ -246,14 +259,14 @@ class AuditLog {
   }
   verify() {
     let prev = '0'.repeat(64);
-    this.events.forEach((e, idx) => {
+    this.#events.forEach((e, idx) => {
       if (e.sequence !== idx + 1 || e.previousEventDigest !== prev)
         throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:verify');
       W.validateRecord('AuditEvent', e);
       this.verifyEventSignature(e);
       prev = W.digestRecord('WAL-AUDIT-EVENT', W.unsignedPart(e));
     });
-    return { verdict: 'VALID', count: this.events.length, head: prev };
+    return { verdict: 'VALID', count: this.#events.length, head: prev };
   }
 }
 
@@ -262,7 +275,7 @@ class PersistentChallengeStore {
   constructor(file) {
     this.file = file; this.consumed = new Set();
     if (file && fs.existsSync(file))
-      for (const l of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean))
+      for (const l of readLinesChecked(file, 'WAL-ERR-FRS-108', 'FRS-08'))
         this.consumed.add(l);
   }
   consume(challenge, response, ctx) {
@@ -273,7 +286,7 @@ class PersistentChallengeStore {
       catch { throw unknown('WAL-ERR-FRS-108', 'FRS-08', 'freshness:lock'); }
       // re-read consumed set inside lock (cross-process TOCTOU)
       this.consumed = new Set(fs.existsSync(this.file)
-        ? fs.readFileSync(this.file, 'utf8').split('\n').filter(Boolean)
+        ? readLinesChecked(this.file, 'WAL-ERR-FRS-108', 'FRS-08')
         : []);
     }
     try { return this.consumeLocked(challenge, response, ctx); }
@@ -282,6 +295,9 @@ class PersistentChallengeStore {
     }
   }
   consumeLocked(challenge, response, ctx) {
+    if (typeof challenge.challengeId !== 'string' ||
+        !/^[a-z0-9][a-z0-9-]{0,127}$/.test(challenge.challengeId))
+      throw invalid('WAL-ERR-FMT-002', 'FMT-02', 'freshness:id-format');
     if (this.consumed.has(challenge.challengeId))
       throw invalid('WAL-ERR-FRS-104', 'FRS-04', 'freshness');
     const inner = new W.ChallengeStore();
@@ -298,9 +314,19 @@ class FileAnchor {
   constructor(file) { this.file = file; }
   read() {
     if (!fs.existsSync(this.file)) return null;
-    return W.parseStrict(fs.readFileSync(this.file, 'utf8').trim());
+    const st = W.parseStrict(fs.readFileSync(this.file, 'utf8').trim());
+    if (!st || typeof st !== 'object' || Array.isArray(st) ||
+        Object.keys(st).sort().join(',') !== 'digest,seq' ||
+        !Number.isSafeInteger(st.seq) || st.seq < 0 ||
+        typeof st.digest !== 'string' ||
+        !/^[0-9a-f]{64}$/.test(st.digest))
+      throw unknown('WAL-ERR-FRS-108', 'FRS-08', 'anchor:schema');
+    return st;
   }
   advance(seq, digest) {
+    if (!Number.isSafeInteger(seq) || seq < 0 ||
+        typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest))
+      throw invalid('WAL-ERR-FMT-002', 'FMT-02', 'anchor:input');
     return withFileLock(this.file, 'WAL-ERR-FRS-108', 'FRS-08', () => {
       const cur = this.read(); // re-read inside lock
       if (cur) {
@@ -415,15 +441,19 @@ class ConsumptionLedger {
   constructor(file) {
     this.file = file; this.consumed = new Set();
     if (file && fs.existsSync(file))
-      for (const l of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean))
+      for (const l of readLinesChecked(file, 'WAL-ERR-GOV-117', 'GOV-17'))
         this.consumed.add(l);
   }
   validateAndConsume(auth, ctx) {
+    const IDRE = /^[a-z0-9][a-z0-9-]{0,127}$/;
+    if (typeof auth.authorizationId !== 'string' || !IDRE.test(auth.authorizationId) ||
+        typeof ctx.actionId !== 'string' || !IDRE.test(ctx.actionId))
+      throw invalid('WAL-ERR-FMT-002', 'FMT-02', 'consumption:id-format');
     const key = auth.authorizationId + ':' + ctx.actionId;
     return withFileLock(this.file, 'WAL-ERR-GOV-117', 'GOV-17', () => {
       if (this.file && fs.existsSync(this.file))
-        this.consumed = new Set(fs.readFileSync(this.file, 'utf8')
-          .split('\n').filter(Boolean)); // re-read inside lock
+        this.consumed = new Set(readLinesChecked(this.file,
+          'WAL-ERR-GOV-117', 'GOV-17')); // re-read inside lock
       if (this.consumed.has(key))
         throw invalid('WAL-ERR-GOV-117', 'GOV-17', 'consumption');
       const r = W.validateCurrentAuthorization(auth,
@@ -442,38 +472,62 @@ function guardedTransition(machine, state, event, ctx = {}) {
   if (machine === 'authorization' && state === 'REVALIDATION' &&
       event === 'pass' && ctx.compromiseRelated)
     throw invalid('WAL-ERR-GOV-119', 'GOV-19', 'authorization');
+  // Recovery/migration transitions require evidence in ctx; the bare
+  // transition table alone never authorizes state elevation.
+  const gates = {
+    'genesis:COMPROMISED+migrate_authorized': 'migrationAuthorized',
+    'genesis:DISPUTED+migrate_authorized': 'migrationAuthorized',
+    'genesis:UNKNOWN+migrate_authorized': 'migrationAuthorized',
+    'witness:FROZEN+migrate_authorized': 'migrationAuthorized',
+    'witness:UNKNOWN+revalidate_pass': 'revalidationEvidence',
+    'authorization:UNKNOWN+adjudicate_active': 'adjudicationEvidence',
+    'authorization:DISPUTED+adjudicate_active': 'adjudicationEvidence',
+    'authorization:REVALIDATION+pass': 'revalidationEvidence',
+    'delegation:UNKNOWN+revalidate_pass': 'revalidationEvidence',
+    'governanceDomain:UNKNOWN+query_not_committed': 'queryProof',
+    'governanceDomain:UNKNOWN+query_committed': 'queryProof',
+    'governanceDomain:FROZEN+unfreeze_authorized': 'unfreezeAuthorized',
+    'runtime:UNKNOWN+fresh_proof_match': 'freshProof',
+    'runtime:FROZEN+authorized_update_verified': 'authorizedUpdate',
+    'verifier:FROZEN+authorized_resolution': 'authorizedResolution',
+  };
+  const gate = gates[`${machine}:${state}+${event}`];
+  if (gate && ctx[gate] !== true)
+    throw unknown('WAL-ERR-GOV-115', 'GOV-15',
+      `transition:evidence:${gate}`);
   return transition(machine, state, event);
 }
 // D1: delegation graph with alias equivalence + revocation closure
 class DelegationGraph {
+  #alias; #edges; #revoked;
   constructor(aliasMap = {}) {
     // copy + freeze: caller mutating the map later cannot rewire
     // equivalence or introduce an alias cycle after construction
-    this.alias = Object.freeze({ ...aliasMap });
-    this.edges = []; this.revoked = new Set();
+    this.#alias = Object.freeze({ ...aliasMap });
+    this.#edges = []; this.#revoked = new Set();
     for (const id of Object.keys(aliasMap)) {
       const seen = new Set(); let cur = id;
-      while (this.alias[cur]) {
+      while (this.#alias[cur]) {
         if (seen.has(cur))
           throw invalid('WAL-ERR-DEL-107', 'DEL-06', 'delegation:alias-cycle');
-        seen.add(cur); cur = this.alias[cur];
+        seen.add(cur); cur = this.#alias[cur];
       }
     }
   }
   canon(id) {
     let cur = id; const seen = new Set();
-    while (this.alias[cur] && !seen.has(cur)) {
-      seen.add(cur); cur = this.alias[cur];
+    while (this.#alias[cur] && !seen.has(cur)) {
+      seen.add(cur); cur = this.#alias[cur];
     }
     return cur;
   }
   addEdge(from, to) {
     const a = this.canon(from), b = this.canon(to);
-    if (this.revoked.has(a))
+    if (this.#revoked.has(a))
       throw invalid('WAL-ERR-CON-106', 'CON-06',
         'delegation:revoked-parent');
-    W.checkDelegationGraph([...this.edges, [a, b]]);
-    this.edges.push([a, b]);
+    W.checkDelegationGraph([...this.#edges, [a, b]]);
+    this.#edges.push([a, b]);
     return { verdict: 'VALID' };
   }
   revoke(root) {
@@ -481,10 +535,10 @@ class DelegationGraph {
     const closure = new Set([start]); const queue = [start];
     while (queue.length) {
       const n = queue.shift();
-      for (const [a, b] of this.edges)
+      for (const [a, b] of this.#edges)
         if (a === n && !closure.has(b)) { closure.add(b); queue.push(b); }
     }
-    for (const n of closure) this.revoked.add(n);
+    for (const n of closure) this.#revoked.add(n);
     return { verdict: 'VALID', revokedClosure: [...closure] };
   }
   assertActive(id) {
@@ -492,63 +546,184 @@ class DelegationGraph {
     const seen = new Set([start]); const queue = [start];
     while (queue.length) { // self + all ancestors
       const n = queue.shift();
-      if (this.revoked.has(n))
+      if (this.#revoked.has(n))
         throw invalid('WAL-ERR-CON-106', 'CON-06', 'delegation');
-      for (const [a, b] of this.edges)
+      for (const [a, b] of this.#edges)
         if (b === n && !seen.has(a)) { seen.add(a); queue.push(a); }
     }
     return { verdict: 'VALID' };
   }
 }
 // E1: stateful witness domain (fork freezes, audit hook)
+// A fork is a different state claim at the same height. The claim is
+// domain/purpose/epoch/seq/previous/aggregate; timestamp and witness
+// identity are not part of the claim (re-signing the same claim is a
+// replay, not a fork).
+function witnessClaimDigest(rec) {
+  return W.digestRecord('WAL-WITNESS-CLAIM', {
+    governanceDomain: rec.governanceDomain, purpose: rec.purpose,
+    witnessEpoch: rec.witnessEpoch, monotonicSeq: rec.monotonicSeq,
+    previousStateDigest: rec.previousStateDigest,
+    aggregateStateDigest: rec.aggregateStateDigest,
+    dependencyManifestDigest: rec.dependencyManifestDigest,
+    observationDigest: rec.observationDigest });
+}
 class WitnessDomain {
-  // With stateFile, head+frozen persist across restart (fork freeze
-  // cannot be cleared by constructing a new instance). Without it the
-  // domain is in-memory only and restart semantics are UNPROVEN.
+  #head; #frozen; #history;
+  // With stateFile, head+frozen+per-height history digests persist
+  // across restart and advance() holds the file lock across
+  // reload-validate-persist. Replay of an accepted old record is
+  // rejected without freezing; a different digest at a known height
+  // is a fork and freezes. The state file itself is unauthenticated
+  // local state (residual, R4). Without stateFile: in-memory only.
   constructor(ctx, onAudit, stateFile) {
-    this.ctx = ctx; this.head = null; this.frozen = false;
+    this.ctx = ctx; this.#head = null; this.#frozen = false;
+    this.#history = {};
     this.onAudit = onAudit || (() => {});
     this.stateFile = stateFile || null;
-    if (this.stateFile && fs.existsSync(this.stateFile)) {
-      const st = W.parseStrict(
-        fs.readFileSync(this.stateFile, 'utf8').trim());
-      this.head = st.head; this.frozen = st.frozen === true;
-    }
+    if (this.stateFile && fs.existsSync(this.stateFile))
+      this.loadState();
   }
-  persist() {
+  get head() { return this.#head ? structuredClone(this.#head) : null; }
+  get frozen() { return this.#frozen; }
+  audit(ev) { safeAuditHook(this.onAudit, ev); }
+  loadState() {
+    const st = W.parseStrict(
+      fs.readFileSync(this.stateFile, 'utf8').trim());
+    const keys = Object.keys(st).sort().join(',');
+    if (keys === 'frozen,head' || keys === 'frozen,head,history') {
+      // v1 legacy: history values are aggregate digests
+      if (typeof st.frozen !== 'boolean' ||
+          (st.head !== null && typeof st.head !== 'object'))
+        throw unknown('WAL-ERR-CON-105', 'CON-05', 'witness:state-schema');
+      this.#head = st.head; this.#frozen = st.frozen;
+      this.#history = {};
+      const raw = st.history || {};
+      let kind = 'aggregate';
+      if (this.#head && raw[this.#head.monotonicSeq] !== undefined) {
+        const hv = raw[this.#head.monotonicSeq];
+        if (hv === this.#head.aggregateStateDigest) kind = 'aggregate';
+        else if (hv === W.digestRecord('WAL-WITNESS-COMMITMENT',
+                   W.unsignedPart(this.#head))) kind = 'full';
+        else throw unknown('WAL-ERR-CON-105', 'CON-05',
+               'witness:state-format-unknown');
+      }
+      for (const [seq, v] of Object.entries(raw))
+        this.#history[seq] = kind === 'aggregate'
+          ? { legacyAggregate: v } : { legacyFull: v };
+    } else if (keys === 'frozen,head,history,version' && st.version === 2) {
+      if (typeof st.frozen !== 'boolean' ||
+          (st.head !== null && typeof st.head !== 'object') ||
+          typeof st.history !== 'object' || Array.isArray(st.history))
+        throw unknown('WAL-ERR-CON-105', 'CON-05', 'witness:state-schema');
+      this.#head = st.head; this.#frozen = st.frozen;
+      this.#history = st.history;
+    } else {
+      throw unknown('WAL-ERR-CON-105', 'CON-05',
+        'witness:state-version-unknown');
+    }
+    if (this.#head && !(this.#head.monotonicSeq in this.#history))
+      this.#history[this.#head.monotonicSeq] =
+        witnessClaimDigest(this.#head);
+  }
+  persistLocked() {
     if (!this.stateFile) return;
-    withFileLock(this.stateFile, 'WAL-ERR-CON-105', 'CON-05', () =>
-      writeAtomicDurable(this.stateFile, W.canonicalize(
-        { head: this.head, frozen: this.frozen }) + '\n'));
+    writeAtomicDurable(this.stateFile, W.canonicalize(
+      { version: 2, head: this.#head, frozen: this.#frozen,
+        history: this.#history }) + '\n');
   }
   advance(next) {
-    if (this.frozen)
-      throw frozen('WAL-ERR-CON-105', 'CON-05', 'witness');
-    try {
-      const r = W.validateWitnessAdvance(this.head, next, this.ctx);
-      this.head = next; this.persist();
-      this.onAudit({ type: 'COMMIT_ACCEPTED', seq: next.monotonicSeq });
-      return r;
-    } catch (e) {
-      if (e.verdict === 'CONFLICT') {
-        this.frozen = true; this.persist();
-        this.onAudit({ type: 'FORK_DETECTED', seq: next.monotonicSeq });
-      } else {
-        this.onAudit({ type: e.verdict === 'UNKNOWN'
-          ? 'UNKNOWN' : 'COMMIT_REJECTED', seq: next.monotonicSeq });
+    // Decision table (order is normative):
+    // 1. signature/registry   -> reject, never freeze
+    // 2. domain/purpose/epoch/keyStatus/observation (validateWitnessAdvance
+    //    context checks)      -> reject, never freeze
+    // 3. known height: same full-record digest = replay (reject);
+    //    different digest = fork (CONFLICT, freeze)
+    // 4. unknown old height / sequence gap -> reject, never freeze
+    // 5. persist, then update memory
+    const run = () => {
+      if (this.stateFile && fs.existsSync(this.stateFile))
+        this.loadState();
+      if (this.#frozen)
+        throw frozen('WAL-ERR-CON-105', 'CON-05', 'witness');
+      try {
+        if (this.ctx.allowUnverifiedAdvance !== true) {
+          const reg = this.ctx.keyRegistry;
+          const entry = reg && reg[next.witnessKeyId];
+          if (!entry)
+            throw unknown('WAL-ERR-KEY-104', 'WIT-SIG-04',
+              'witness:key-registry-required');
+          W.verifySignedRecord('WitnessSignedRecord', next,
+            entry.rawPubHex, undefined, reg);
+        }
+        // context checks first (throws INVALID/UNKNOWN/FROZEN, and
+        // CONFLICT only for same-height different aggregate digest
+        // against current head, handled by history check below)
+        const headSeq = this.#head ? this.#head.monotonicSeq : 0;
+        if (next.monotonicSeq > headSeq)
+          W.validateWitnessAdvance(this.#head, next, this.ctx);
+        else {
+          // old/known height: run context checks against a synthetic
+          // prev so sequence rules do not mask domain/epoch/key errors
+          W.validateWitnessAdvance(null, next, this.ctx);
+        }
+        const fullDigest = witnessClaimDigest(next);
+        const known = this.#history[next.monotonicSeq];
+        if (known !== undefined) {
+          const knownDigest = typeof known === 'string' ? known : null;
+          const legacyAgg = known && known.legacyAggregate;
+          const legacyFull = known && known.legacyFull;
+          if (knownDigest === fullDigest ||
+              legacyAgg === next.aggregateStateDigest ||
+              legacyFull === W.digestRecord('WAL-WITNESS-COMMITMENT',
+                W.unsignedPart(next)))
+            throw invalid('WAL-ERR-CON-102', 'CON-02', 'witness:replay');
+          throw new WalError('WAL-ERR-CON-101', 'CONFLICT', 'CON-01',
+            'witness:fork');
+        }
+        if (next.monotonicSeq <= headSeq)
+          throw invalid('WAL-ERR-CON-102', 'CON-02',
+            'witness:unknown-old-height');
+        const newHead = structuredClone(next);
+        const newHistory = { ...this.#history,
+          [next.monotonicSeq]: fullDigest };
+        if (this.stateFile)
+          writeAtomicDurable(this.stateFile, W.canonicalize(
+            { version: 2, head: newHead, frozen: false,
+              history: newHistory }) + '\n');
+        this.#head = newHead; this.#history = newHistory;
+        this.audit({ type: 'COMMIT_ACCEPTED', seq: next.monotonicSeq });
+        return { verdict: 'VALID' };
+      } catch (e) {
+        if (e.verdict === 'CONFLICT') {
+          this.#frozen = true;
+          try { this.persistLocked(); } catch { /* frozen in memory */ }
+          this.audit({ type: 'FORK_DETECTED', seq: next.monotonicSeq });
+        } else {
+          this.audit({ type: e.verdict === 'UNKNOWN'
+            ? 'UNKNOWN' : 'COMMIT_REJECTED', seq: next.monotonicSeq });
+        }
+        throw e;
       }
-      throw e;
-    }
+    };
+    return this.stateFile
+      ? withFileLock(this.stateFile, 'WAL-ERR-CON-105', 'CON-05', run)
+      : run();
   }
 }
 // H2: UNKNOWN enforcement wrapper (never converts to success)
 function guardedExecute(fn, onAudit) {
-  try { return { ok: true, result: fn() }; }
-  catch (e) {
-    if (onAudit) onAudit({ verdict: e.verdict, code: e.code });
-    return { ok: false, verdict: e.verdict || 'UNKNOWN',
-             code: e.code || 'WAL-ERR-GEN-001' };
-  }
+  const fail = e => {
+    safeAuditHook(onAudit, { verdict: e && e.verdict, code: e && e.code });
+    return { ok: false, verdict: (e && e.verdict) || 'UNKNOWN',
+             code: (e && e.code) || 'WAL-ERR-GEN-001' };
+  };
+  try {
+    const result = fn();
+    if (result && typeof result.then === 'function')
+      return result.then(r => ({ ok: true, result: r }), fail);
+    return { ok: true, result };
+  } catch (e) { return fail(e); }
 }
 Object.assign(module.exports, {
   ConsumptionLedger, guardedTransition, DelegationGraph,

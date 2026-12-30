@@ -51,11 +51,21 @@ function canonicalize(v, depth = 0) {
   }
   if (typeof v === 'string') return canonString(v);
   if (Array.isArray(v)) {
+    if (depth >= 64)
+      throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'canonicalize:depth');
     if (v.length > 1024)
       throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'canonicalize');
-    return '[' + v.map(x => canonicalize(x, depth + 1)).join(',') + ']';
+    const parts = [];
+    for (let i = 0; i < v.length; i++) {
+      if (!(i in v))
+        throw invalid('WAL-ERR-FMT-001', 'FMT-01', 'canonicalize:sparse');
+      parts.push(canonicalize(v[i], depth + 1));
+    }
+    return '[' + parts.join(',') + ']';
   }
   if (typeof v === 'object') {
+    if (depth >= 64)
+      throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'canonicalize:depth');
     const keys = Object.keys(v).sort((a, b) =>
       Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));
     return '{' + keys.map(k => canonString(k) + ':' +
@@ -73,7 +83,7 @@ function parseStrict(text) {
   const fail = () => { throw invalid('WAL-ERR-FMT-001', 'FMT-01', 'parse'); };
   function ws() { /* canonical form has no whitespace */ }
   function parseValue() {
-    if (++depth > 64)
+    if (++depth > 65) // scalar depth; container cap below
       throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'parse:depth');
     try { return parseValueInner(); } finally { depth--; }
   }
@@ -89,6 +99,8 @@ function parseStrict(text) {
     fail();
   }
   function parseObject() {
+    if (depth > 64)
+      throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'parse:depth');
     i++; const obj = {}; const seen = new Set();
     if (text[i] === '}') { i++; return obj; }
     for (;;) {
@@ -97,13 +109,16 @@ function parseStrict(text) {
       if (seen.has(k)) fail();
       seen.add(k);
       if (text[i] !== ':') fail();
-      i++; obj[k] = parseValue();
+      i++; Object.defineProperty(obj, k, { value: parseValue(),
+        enumerable: true, writable: true, configurable: true });
       if (text[i] === ',') { i++; continue; }
       if (text[i] === '}') { i++; return obj; }
       fail();
     }
   }
   function parseArray() {
+    if (depth > 64)
+      throw invalid('WAL-ERR-FMT-006', 'FMT-06', 'parse:depth');
     i++; const arr = [];
     if (text[i] === ']') { i++; return arr; }
     for (;;) {
@@ -391,9 +406,9 @@ function checkField(name, spec, v, domain) {
         throw invalid('WAL-ERR-FMT-003', 'FMT-03', 'schema:' + name);
       break;
     case 'ARDG':
-      if (!Array.isArray(v) || v.some(x => !RE.DG.test(x))) bad(); break;
+      if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || !RE.DG.test(x))) bad(); break;
     case 'ARID':
-      if (!Array.isArray(v) || v.some(x => !RE.ID.test(x))) bad(); break;
+      if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || !RE.ID.test(x))) bad(); break;
     case 'ARSCOPE': {
       if (!Array.isArray(v) || v.some(x => !ENUMS.scope.includes(x))) bad();
       const sorted = [...new Set(v)].sort((a, b) =>
@@ -411,10 +426,10 @@ function validateRecord(type, record) {
   if (!record || typeof record !== 'object' || Array.isArray(record))
     throw invalid('WAL-ERR-FMT-002', 'FMT-02', 'schema');
   for (const k of Object.keys(record))
-    if (!(k in schema.fields))
+    if (!Object.prototype.hasOwnProperty.call(schema.fields, k))
       throw invalid('WAL-ERR-FMT-001', 'FMT-01', 'schema:unknown:' + k);
   for (const [k, spec] of Object.entries(schema.fields)) {
-    if (!(k in record)) {
+    if (!Object.prototype.hasOwnProperty.call(record, k)) {
       if (spec[1]) throw invalid('WAL-ERR-FMT-002', 'FMT-02', 'schema:' + k);
       continue;
     }
@@ -466,7 +481,7 @@ function verifySignedRecord(type, record, rawPubHex, expectedKeyId,
     : record[keyField];
   if (keyField === 'publicKey' && record.publicKey !== rawPubHex)
     throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId');
-  if (!keyRegistry && !opts.allowUnregisteredKey)
+  if (!keyRegistry && opts.allowUnregisteredKey !== true)
     throw unknown('WAL-ERR-KEY-104', 'WIT-SIG-04', 'key-registry:required');
   if (keyRegistry) {
     const entry = keyRegistry[keyId];
@@ -491,16 +506,34 @@ const subset = (a, b) => a.every(x => b.includes(x));
 function validateDelegation(parent, child) {
   // parent: {scope, purpose, domain, validFrom, validUntil, epoch, status}
   // child: GovernanceDelegationRecord-like + purpose
-  if (!parent || parent.status === undefined)
+  if (!parent || parent.status === undefined || parent.status === null ||
+      !parent.domain || typeof parent.domain !== 'string' || !parent.purpose || typeof parent.purpose !== 'string' ||
+      !Number.isSafeInteger(parent.epoch) ||
+      typeof child.governanceDomain !== 'string' ||
+      typeof child.delegatedPurpose !== 'string' ||
+      !Number.isSafeInteger(child.parentEpoch) ||
+      !Number.isSafeInteger(parent.validFrom) ||
+      !Number.isSafeInteger(parent.validUntil) ||
+      !Number.isSafeInteger(child.validFrom) ||
+      !Number.isSafeInteger(child.validUntil))
     throw unknown('WAL-ERR-DEL-111', 'DEL-10', 'delegation');
   if (parent.status === 'REVOKED')
     throw invalid('WAL-ERR-CON-106', 'CON-06', 'delegation');
+  if (parent.status !== 'ACTIVE')
+    throw unknown('WAL-ERR-DEL-111', 'DEL-10', 'delegation:parent-status');
   if (child.governanceDomain !== parent.domain)
     throw invalid('WAL-ERR-DEL-105', 'DEL-04', 'delegation');
   if (child.parentEpoch !== parent.epoch)
     throw invalid('WAL-ERR-DEL-114', 'DEL-13', 'delegation');
   if (!Array.isArray(child.delegatedScope) ||
       child.delegatedScope.some(x => !ENUMS.scope.includes(x)))
+    throw unknown('WAL-ERR-DEL-101', 'DEL-01', 'delegation');
+  if (!Array.isArray(child.delegatedScope) ||
+      child.delegatedScope.length === 0 ||
+      child.delegatedScope.some((x) => typeof x !== 'string'))
+    throw unknown('WAL-ERR-DEL-101', 'DEL-01', 'delegation');
+  if (!Array.isArray(parent.scope) ||
+      parent.scope.some((x) => typeof x !== 'string'))
     throw unknown('WAL-ERR-DEL-101', 'DEL-01', 'delegation');
   if (!subset(child.delegatedScope, parent.scope))
     throw invalid('WAL-ERR-DEL-102', 'DEL-01', 'delegation');
@@ -533,10 +566,19 @@ function checkDelegationGraph(edges) {
 function validateCurrentAuthorization(auth, ctx) {
   // ctx: {subjectId, scope, purpose, domain, epoch, seq,
   //       revocationKnown, dependenciesValid, consumed}
-  if (!auth) throw unknown('WAL-ERR-GOV-115', 'GOV-15', 'authorization');
+  if (!auth || !auth.subjectId || typeof auth.subjectId !== 'string' ||
+      !auth.governanceDomain || typeof auth.governanceDomain !== 'string' ||
+      !auth.purpose || typeof auth.purpose !== 'string' ||
+      !Number.isSafeInteger(auth.governanceEpoch) ||
+      typeof ctx.subjectId !== 'string' || typeof ctx.domain !== 'string' ||
+      typeof ctx.purpose !== 'string' || !Number.isSafeInteger(ctx.epoch))
+    throw unknown('WAL-ERR-GOV-115', 'GOV-15', 'authorization');
   if (auth.revocationStatus !== 'ACTIVE')
     throw invalid('WAL-ERR-GOV-113', 'GOV-13', 'authorization');
-  if (ctx.revocationKnown !== true || ctx.dependenciesValid === undefined)
+  if (ctx.revocationKnown !== true || ctx.dependenciesValid === undefined ||
+      !Number.isSafeInteger(ctx.seq) ||
+      !Number.isSafeInteger(auth.validFrom) ||
+      !Number.isSafeInteger(auth.validUntil))
     throw unknown('WAL-ERR-GOV-115', 'GOV-15', 'authorization');
   if (ctx.consumed)
     throw invalid('WAL-ERR-GOV-117', 'GOV-17', 'authorization');
@@ -545,6 +587,11 @@ function validateCurrentAuthorization(auth, ctx) {
       auth.purpose !== ctx.purpose ||
       auth.governanceEpoch !== ctx.epoch ||
       ctx.seq < auth.validFrom || ctx.seq > auth.validUntil ||
+      !Array.isArray(ctx.scope) || ctx.scope.length === 0 ||
+      ctx.scope.some((x) => typeof x !== 'string') ||
+      Object.keys(ctx.scope).length !== ctx.scope.length ||
+      !Array.isArray(auth.authorityScope) ||
+      auth.authorityScope.some((x) => typeof x !== 'string') ||
       !subset(ctx.scope, auth.authorityScope))
     throw invalid('WAL-ERR-GOV-116', 'GOV-16', 'authorization');
   if (ctx.dependenciesValid !== true)
@@ -553,17 +600,18 @@ function validateCurrentAuthorization(auth, ctx) {
 }
 function validateWitnessAdvance(prev, next, ctx) {
   // ctx: {domain, purpose, epoch, keyStatus, observationComplete}
+  validateRecord('WitnessSignedRecord', next); // schema + field types
   if (next.governanceDomain !== ctx.domain ||
       next.purpose !== ctx.purpose)
     throw invalid('WAL-ERR-KEY-103', 'WIT-SIG-03', 'witness');
   if (next.witnessEpoch !== ctx.epoch)
     throw invalid('WAL-ERR-KEY-103', 'WIT-SIG-03', 'witness');
+  if (ctx.keyStatus === undefined || ctx.keyStatus === null)
+    throw unknown('WAL-ERR-KEY-113', 'KEY-07', 'witness');
   if (ctx.keyStatus === 'REVOKED' || ctx.keyStatus === 'RETIRED')
     throw invalid('WAL-ERR-KEY-105', 'WIT-SIG-05', 'witness');
-  if (ctx.keyStatus === 'FROZEN')
+  if (ctx.keyStatus !== 'ACTIVE')
     throw new WalError('WAL-ERR-KEY-108', 'FROZEN', 'KEY-02', 'witness');
-  if (ctx.keyStatus === undefined)
-    throw unknown('WAL-ERR-KEY-113', 'KEY-07', 'witness');
   if (ctx.observationComplete !== true)
     throw unknown('WAL-ERR-WIT-108', 'WIT-08', 'witness');
   if (prev) {
