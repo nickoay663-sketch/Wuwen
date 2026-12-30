@@ -189,29 +189,81 @@ function signRecord(domainSeparator, record, privateKey) {
     Buffer.from([0]), Buffer.from(canonicalize(record), 'utf8')]);
   return crypto.sign(null, msg, privateKey).toString('hex');
 }
-const SMALL_ORDER = new Set([
-  '0000000000000000000000000000000000000000000000000000000000000000',
-  '0100000000000000000000000000000000000000000000000000000000000000',
-  'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-  'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-  'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-  'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a',
-  'c9d3e85f5c1a3a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a',
-]);
-const ED25519_L = (1n << 252n) +
+// Ed25519 point validation: canonical y (< p), on-curve x recovery,
+// and prime-order subgroup membership ([l]P == identity, P != identity).
+// This rejects small-order and mixed-order (torsion-component) points
+// mathematically instead of relying on a blacklist of encodings.
+const ED_P = (1n << 255n) - 19n;
+const ED_D = (() => { // -121665/121666 mod p
+  const inv = modPow(121666n, ED_P - 2n, ED_P);
+  return (ED_P - (121665n * inv) % ED_P) % ED_P;
+})();
+function modPow(b, e, m) {
+  let r = 1n; b %= m;
+  while (e > 0n) { if (e & 1n) r = (r * b) % m; b = (b * b) % m; e >>= 1n; }
+  return r;
+}
+const ED_L = (1n << 252n) +
   27742317777372353535851937790883648493n;
-function verifyRecord(domainSeparator, record, signatureHex, rawPubHex) {
-  if (SMALL_ORDER.has((rawPubHex || '').toLowerCase()))
-    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature:small-order');
-  if (/^[0-9a-f]{128}$/.test(signatureHex || '')) {
-    const sBytes = Buffer.from(signatureHex.slice(64), 'hex');
-    let sVal = 0n;
-    for (let i = 31; i >= 0; i--) sVal = (sVal << 8n) | BigInt(sBytes[i]);
-    if (sVal >= ED25519_L)
-      throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature:non-canonical-s');
+function decodePoint(hex) {
+  if (!/^[0-9a-f]{64}$/.test(hex || '')) return null;
+  const bytes = Buffer.from(hex, 'hex');
+  let y = 0n;
+  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(bytes[i]);
+  const sign = Number(y >> 255n); y &= (1n << 255n) - 1n;
+  if (y >= ED_P) return null; // non-canonical y
+  const yy = (y * y) % ED_P;
+  const u = (yy + ED_P - 1n) % ED_P;
+  const v = (ED_D * yy + 1n) % ED_P;
+  let x = (u * modPow(v, ED_P - 2n, ED_P)) % ED_P;
+  x = modPow(x, (ED_P + 3n) / 8n, ED_P);
+  const check = (v * x * x) % ED_P;
+  if (check !== u) {
+    const I = modPow(2n, (ED_P - 1n) / 4n, ED_P);
+    x = (x * I) % ED_P;
+    if ((v * x * x) % ED_P !== u) return null; // not on curve
   }
+  if (x === 0n && sign === 1) return null;
+  if (Number(x & 1n) !== sign) x = ED_P - x;
+  return { x, y };
+}
+// Extended coordinates (X, Y, Z, T), a = -1 twisted Edwards.
+function toExt(P) { return { X: P.x, Y: P.y, Z: 1n, T: (P.x * P.y) % ED_P }; }
+function extAdd(P, Q) {
+  const A = ((P.Y - P.X + ED_P) * (Q.Y - Q.X + ED_P)) % ED_P;
+  const B = ((P.Y + P.X) * (Q.Y + Q.X)) % ED_P;
+  const C = (2n * ED_D * P.T * Q.T) % ED_P;
+  const D = (2n * P.Z * Q.Z) % ED_P;
+  const E = (B - A + ED_P) % ED_P, F = (D - C + ED_P) % ED_P;
+  const G = (D + C) % ED_P, H = (B + A) % ED_P;
+  return { X: (E * F) % ED_P, Y: (G * H) % ED_P,
+           Z: (F * G) % ED_P, T: (E * H) % ED_P };
+}
+function isPrimeOrderPoint(hex) {
+  const P = decodePoint(hex);
+  if (!P) return false;
+  if (P.x === 0n && P.y === 1n) return false; // identity
+  let R = { X: 0n, Y: 1n, Z: 1n, T: 0n };
+  let Q = toExt(P); let e = ED_L;
+  while (e > 0n) {
+    if (e & 1n) R = extAdd(R, Q);
+    Q = extAdd(Q, Q); e >>= 1n;
+  }
+  // [l]P == identity  <=>  X == 0 and Y == Z
+  return R.X === 0n && R.Y === R.Z;
+}
+function verifyRecord(domainSeparator, record, signatureHex, rawPubHex) {
+  if (!isPrimeOrderPoint((rawPubHex || '').toLowerCase()))
+    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature:pubkey-point');
   if (!/^[0-9a-f]{128}$/.test(signatureHex || ''))
     throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature');
+  if (!isPrimeOrderPoint(signatureHex.slice(0, 64)))
+    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature:r-point');
+  const sBytes = Buffer.from(signatureHex.slice(64), 'hex');
+  let sVal = 0n;
+  for (let i = 31; i >= 0; i--) sVal = (sVal << 8n) | BigInt(sBytes[i]);
+  if (sVal >= ED_L)
+    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'signature:non-canonical-s');
   const msg = Buffer.concat([Buffer.from(domainSeparator, 'ascii'),
     Buffer.from([0]), Buffer.from(canonicalize(record), 'utf8')]);
   const ok = crypto.verify(null, msg, publicKeyObject(rawPubHex),
@@ -388,16 +440,36 @@ const RECORD_KEY_PURPOSE = {
   FreshnessResponse: 'WITNESS',
   AuditEvent: 'VERIFICATION',
 };
+const RECORD_KEY_FIELD = {
+  GenesisTrustAnchor: 'publicKey',
+  GovernanceAuthorityRecord: 'issuerKeyId',
+  GovernanceDelegationRecord: 'issuerKeyId',
+  GovernanceAuthorizationConsumption: 'issuerKeyId',
+  GovernanceStateHead: 'issuerKeyId',
+  SpecificationChangeRecord: 'issuerKeyId',
+  ObservationManifest: 'extractorKeyId',
+  WitnessSignedRecord: 'witnessKeyId',
+  FreshnessResponse: 'witnessKeyId',
+  AuditEvent: 'issuerKeyId',
+};
+// Production mode requires a key registry binding keyId -> purpose +
+// raw public key. Omitting it is UNKNOWN, never a silent downgrade.
+// opts.allowUnregisteredKey is an explicit test/reference mode only.
 function verifySignedRecord(type, record, rawPubHex, expectedKeyId,
-                            keyRegistry) {
+                            keyRegistry, opts = {}) {
   const { domain } = validateRecord(type, record);
-  const keyIdFields = ['witnessKeyId', 'issuerKeyId', 'extractorKeyId']
-    .filter(k => k in record);
-  if (keyIdFields.length !== 1)
-    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId:ambiguous');
-  const keyIdField = record[keyIdFields[0]];
+  const keyField = RECORD_KEY_FIELD[type];
+  if (!keyField || !(keyField in record))
+    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId:field');
+  const keyId = keyField === 'publicKey'
+    ? keyIdFromRaw(Buffer.from(record.publicKey, 'hex'))
+    : record[keyField];
+  if (keyField === 'publicKey' && record.publicKey !== rawPubHex)
+    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId');
+  if (!keyRegistry && !opts.allowUnregisteredKey)
+    throw unknown('WAL-ERR-KEY-104', 'WIT-SIG-04', 'key-registry:required');
   if (keyRegistry) {
-    const entry = keyRegistry[keyIdField];
+    const entry = keyRegistry[keyId];
     if (!entry)
       throw unknown('WAL-ERR-KEY-104', 'WIT-SIG-04', 'key-registry');
     if (entry.purpose !== RECORD_KEY_PURPOSE[type])
@@ -405,9 +477,9 @@ function verifySignedRecord(type, record, rawPubHex, expectedKeyId,
     if (entry.rawPubHex && entry.rawPubHex !== rawPubHex)
       throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId');
   }
-  if (expectedKeyId && keyIdField !== expectedKeyId)
+  if (expectedKeyId && keyId !== expectedKeyId)
     throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId');
-  if (keyIdFromRaw(Buffer.from(rawPubHex, 'hex')) !== keyIdField)
+  if (keyIdFromRaw(Buffer.from(rawPubHex, 'hex')) !== keyId)
     throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId');
   verifyRecord(domain, unsignedPart(record), record.signature, rawPubHex);
   return { verdict: 'VALID' };

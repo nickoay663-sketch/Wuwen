@@ -94,19 +94,19 @@ test('TV-DIG-001 known-answer domain digest', () => {
 test('TV-SIG-001 signed witness verifies', () => {
   const k = makeKey(); const r = signedWitness(k);
   assert.strictEqual(
-    W.verifySignedRecord('WitnessSignedRecord', r, k.rawHex).verdict,
+    W.verifySignedRecord('WitnessSignedRecord', r, k.rawHex, undefined, undefined, { allowUnregisteredKey: true }).verdict,
     'VALID');
 });
 test('TV-SIG-002 tamper after signing', () => {
   const k = makeKey(); const r = signedWitness(k);
   r.aggregateStateDigest = 'c'.repeat(64);
-  expectError(() => W.verifySignedRecord('WitnessSignedRecord', r, k.rawHex),
+  expectError(() => W.verifySignedRecord('WitnessSignedRecord', r, k.rawHex, undefined, undefined, { allowUnregisteredKey: true }),
     'WAL-ERR-FMT-005', 'INVALID');
 });
 test('TV-SIG-004 keyId mismatch', () => {
   const k = makeKey(); const other = makeKey();
   const r = signedWitness(k);
-  expectError(() => W.verifySignedRecord('WitnessSignedRecord', r, other.rawHex),
+  expectError(() => W.verifySignedRecord('WitnessSignedRecord', r, other.rawHex, undefined, undefined, { allowUnregisteredKey: true }),
     'WAL-ERR-FMT-005', 'INVALID');
 });
 

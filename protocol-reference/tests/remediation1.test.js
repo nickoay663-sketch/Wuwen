@@ -152,7 +152,7 @@ test('I1 schema drift fields accepted per spec 2.5', () => {
     externalAnchorRef: DG, issuerKeyId: k.keyId };
   head.signature = W.signRecord('WAL-GOVERNANCE-HEAD', head, k.privateKey);
   assert.strictEqual(W.verifySignedRecord('GovernanceStateHead', head,
-    k.rawHex).verdict, 'VALID');
+    k.rawHex, undefined, undefined, { allowUnregisteredKey: true }).verdict, 'VALID');
 });
 test('I1 semantic reinterpretation needs higher review', () =>
   expectError(() => W.validateSpecChange(

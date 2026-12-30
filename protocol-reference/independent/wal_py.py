@@ -13,7 +13,9 @@ import json
 import sys
 
 # ---------- WAL-CANON-1 ----------
-def canon(v):
+def canon(v, _depth=0):
+    if _depth > 64:
+        raise ValueError("WAL-ERR-FMT-006")
     if v is None:
         return "null"
     if v is True:
@@ -30,6 +32,8 @@ def canon(v):
         out = '"'
         for ch in v:
             c = ord(ch)
+            if 0xD800 <= c <= 0xDFFF:
+                raise ValueError("WAL-ERR-FMT-001")
             if ch == '"':
                 out += '\\"'
             elif ch == "\\":
@@ -52,10 +56,10 @@ def canon(v):
     if isinstance(v, list):
         if len(v) > 1024:
             raise ValueError("WAL-ERR-FMT-006")
-        return "[" + ",".join(canon(x) for x in v) + "]"
+        return "[" + ",".join(canon(x, _depth + 1) for x in v) + "]"
     if isinstance(v, dict):
         keys = sorted(v.keys(), key=lambda k: k.encode("utf-8"))
-        return "{" + ",".join(canon(k) + ":" + canon(v[k])
+        return "{" + ",".join(canon(k, _depth + 1) + ":" + canon(v[k], _depth + 1)
                               for k in keys) + "}"
     raise ValueError("WAL-ERR-FMT-001")
 
@@ -128,21 +132,50 @@ def parse_strict(text):
         return obj
     def no_float(x):
         raise ValueError("WAL-ERR-FMT-001")
+    depth = 0; in_str = False; esc = False
+    for ch in text:
+        if in_str:
+            if esc: esc = False
+            elif ch == "\\": esc = True
+            elif ch == '"': in_str = False
+        elif ch == '"': in_str = True
+        elif ch in "[{":
+            depth += 1
+            if depth > 64:
+                raise ValueError("WAL-ERR-FMT-006")
+        elif ch in "]}": depth -= 1
     v = json.loads(text, object_pairs_hook=no_dupes,
                    parse_float=no_float, parse_constant=no_float)
     if canon(v) != text:
         raise ValueError("WAL-ERR-FMT-001")
     return v
 
+def _prime_order_point(raw):
+    # canonical y, on-curve, [l]P == identity, P != identity:
+    # rejects small-order and mixed-order points mathematically.
+    y = _decodeint(raw) & ((1 << 255) - 1)
+    if y >= _q:
+        return None
+    P = _decodepoint(raw)
+    # on-curve check: -x^2 + y^2 == 1 + d x^2 y^2 (mod q)
+    x, yy = P
+    if (-x * x + yy * yy - 1 - _d * x * x * yy * yy) % _q != 0:
+        return None
+    if P == [0, 1]:
+        return None
+    if _scalarmult(P, _l) != [0, 1]:
+        return None
+    return P
+
 def ed25519_verify(sig_hex, msg, pub_hex):
-    if pub_hex.lower() in _SMALL_ORDER:
-        return False
     sig = bytes.fromhex(sig_hex)
     pub = bytes.fromhex(pub_hex)
     if len(sig) != 64 or len(pub) != 32:
         return False
-    R = _decodepoint(sig[:32])
-    A = _decodepoint(pub)
+    R = _prime_order_point(sig[:32])
+    A = _prime_order_point(pub)
+    if R is None or A is None:
+        return False
     S = _decodeint(sig[32:])
     if S >= _l:
         return False

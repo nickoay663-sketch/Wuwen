@@ -111,15 +111,15 @@ function auditEvent(key, seq, prev, type = 'COMMIT_ACCEPTED') {
 }
 test('AUDIT append + reload + verify', () => {
   const dir = tmp(); const file = path.join(dir, 'audit.jsonl');
-  const k = makeKey(); const log = new X.AuditLog(file);
+  const k = makeKey(); const log = new X.AuditLog(file, undefined, { allowUnverified: true });
   log.append(auditEvent(k, 1, '0'.repeat(64)));
   log.append(auditEvent(k, 2, log.headDigest(), 'UNKNOWN'));
-  const reloaded = new X.AuditLog(file);
+  const reloaded = new X.AuditLog(file, undefined, { allowUnverified: true });
   assert.strictEqual(reloaded.verify().count, 2);
 });
 test('ATTACK audit tamper detected on reload', () => {
   const dir = tmp(); const file = path.join(dir, 'audit.jsonl');
-  const k = makeKey(); const log = new X.AuditLog(file);
+  const k = makeKey(); const log = new X.AuditLog(file, undefined, { allowUnverified: true });
   log.append(auditEvent(k, 1, '0'.repeat(64)));
   log.append(auditEvent(k, 2, log.headDigest()));
   const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
@@ -127,17 +127,17 @@ test('ATTACK audit tamper detected on reload', () => {
   tampered.verdict = 'INVALID';
   fs.writeFileSync(file,
     W.canonicalize(tampered) + '\n' + lines[1] + '\n');
-  expectError(() => new X.AuditLog(file),
+  expectError(() => new X.AuditLog(file, undefined, { allowUnverified: true }),
     'WAL-ERR-VER-112', 'INVALID');
 });
 test('ATTACK audit deletion (gap) detected', () => {
   const dir = tmp(); const file = path.join(dir, 'audit.jsonl');
-  const k = makeKey(); const log = new X.AuditLog(file);
+  const k = makeKey(); const log = new X.AuditLog(file, undefined, { allowUnverified: true });
   log.append(auditEvent(k, 1, '0'.repeat(64)));
   log.append(auditEvent(k, 2, log.headDigest()));
   const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
   fs.writeFileSync(file, lines[1] + '\n');
-  expectError(() => new X.AuditLog(file),
+  expectError(() => new X.AuditLog(file, undefined, { allowUnverified: true }),
     'WAL-ERR-VER-112', 'INVALID');
 });
 
@@ -181,7 +181,7 @@ test('SCHEMA remaining record types', () => {
     externalAnchorRef: null, issuerKeyId: k.keyId };
   head.signature = W.signRecord('WAL-GOVERNANCE-HEAD', head, k.privateKey);
   assert.strictEqual(
-    W.verifySignedRecord('GovernanceStateHead', head, k.rawHex).verdict,
+    W.verifySignedRecord('GovernanceStateHead', head, k.rawHex, undefined, undefined, { allowUnregisteredKey: true }).verdict,
     'VALID');
 });
 
