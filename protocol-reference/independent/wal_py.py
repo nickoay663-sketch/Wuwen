@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Independent second implementation (Python, stdlib only).
+
+Written from the Protocol Conversion Preparation Package spec,
+not ported line-by-line from the JS reference. Covers
+WAL-CANON-1 canonicalization, domain-separated SHA-256 digest,
+Ed25519 verification (pure Python, RFC 8032), and core verdict
+rules for cross-implementation comparison.
+Status: local only. SECURITY UNPROVEN.
+"""
+import hashlib
+import json
+import sys
+
+# ---------- WAL-CANON-1 ----------
+def canon(v):
+    if v is None:
+        return "null"
+    if v is True:
+        return "true"
+    if v is False:
+        return "false"
+    if isinstance(v, int):
+        if abs(v) > 9007199254740991:
+            raise ValueError("WAL-ERR-FMT-001")
+        return str(v)
+    if isinstance(v, float):
+        raise ValueError("WAL-ERR-FMT-001")
+    if isinstance(v, str):
+        out = '"'
+        for ch in v:
+            c = ord(ch)
+            if ch == '"':
+                out += '\\"'
+            elif ch == "\\":
+                out += "\\\\"
+            elif c == 8:
+                out += "\\b"
+            elif c == 12:
+                out += "\\f"
+            elif c == 10:
+                out += "\\n"
+            elif c == 13:
+                out += "\\r"
+            elif c == 9:
+                out += "\\t"
+            elif c < 0x20:
+                out += "\\u%04x" % c
+            else:
+                out += ch
+        return out + '"'
+    if isinstance(v, list):
+        if len(v) > 1024:
+            raise ValueError("WAL-ERR-FMT-006")
+        return "[" + ",".join(canon(x) for x in v) + "]"
+    if isinstance(v, dict):
+        keys = sorted(v.keys(), key=lambda k: k.encode("utf-8"))
+        return "{" + ",".join(canon(k) + ":" + canon(v[k])
+                              for k in keys) + "}"
+    raise ValueError("WAL-ERR-FMT-001")
+
+def digest_record(domain, record):
+    msg = domain.encode("ascii") + b"\x00" + canon(record).encode("utf-8")
+    return hashlib.sha256(msg).hexdigest()
+
+# ---------- Ed25519 verify (pure Python, RFC 8032) ----------
+_b = 256
+_q = 2**255 - 19
+_l = 2**252 + 27742317777372353535851937790883648493
+def _H(m):
+    return hashlib.sha512(m).digest()
+def _expmod(b, e, m):
+    return pow(b, e, m)
+def _inv(x):
+    return pow(x, _q - 2, _q)
+_d = -121665 * _inv(121666) % _q
+_I = pow(2, (_q - 1) // 4, _q)
+def _xrecover(y):
+    xx = (y * y - 1) * _inv(_d * y * y + 1)
+    x = pow(xx, (_q + 3) // 8, _q)
+    if (x * x - xx) % _q != 0:
+        x = (x * _I) % _q
+    if x % 2 != 0:
+        x = _q - x
+    return x
+_By = 4 * _inv(5) % _q
+_Bx = _xrecover(_By)
+_B = [_Bx % _q, _By % _q]
+def _edwards(P, Q):
+    x1, y1 = P
+    x2, y2 = Q
+    denom = _inv(1 + _d * x1 * x2 * y1 * y2)
+    x3 = (x1 * y2 + x2 * y1) * denom % _q
+    denom2 = _inv(1 - _d * x1 * x2 * y1 * y2)
+    y3 = (y1 * y2 + x1 * x2) * denom2 % _q
+    return [x3, y3]
+def _scalarmult(P, e):
+    if e == 0:
+        return [0, 1]
+    Q = _scalarmult(P, e // 2)
+    Q = _edwards(Q, Q)
+    if e & 1:
+        Q = _edwards(Q, P)
+    return Q
+def _decodeint(s):
+    return int.from_bytes(s, "little")
+def _decodepoint(s):
+    y = _decodeint(s) & ((1 << 255) - 1)
+    sign = (s[31] >> 7) & 1
+    x = _xrecover(y)
+    if x & 1 != sign:
+        x = _q - x
+    return [x, y]
+def ed25519_verify(sig_hex, msg, pub_hex):
+    sig = bytes.fromhex(sig_hex)
+    pub = bytes.fromhex(pub_hex)
+    if len(sig) != 64 or len(pub) != 32:
+        return False
+    R = _decodepoint(sig[:32])
+    A = _decodepoint(pub)
+    S = _decodeint(sig[32:])
+    if S >= _l:
+        return False
+    h = _decodeint(_H(sig[:32] + pub + msg))
+    # [S]B == R + [h]A
+    return _scalarmult(_B, S) == _edwards(R, _scalarmult(A, h))
+
+def verify_signed(domain, record, signature_hex, pub_hex):
+    unsigned = {k: v for k, v in record.items() if k != "signature"}
+    msg = (domain.encode("ascii") + b"\x00"
+           + canon(unsigned).encode("utf-8"))
+    return ed25519_verify(signature_hex, msg, pub_hex)
+
+# ---------- core verdict rules (independent restatement) ----------
+def delegation_verdict(parent, child):
+    if parent.get("status") == "REVOKED":
+        return ("INVALID", "WAL-ERR-CON-106")
+    if child["governanceDomain"] != parent["domain"]:
+        return ("INVALID", "WAL-ERR-DEL-105")
+    if child["parentEpoch"] != parent["epoch"]:
+        return ("INVALID", "WAL-ERR-DEL-114")
+    if not set(child["delegatedScope"]) <= set(parent["scope"]):
+        return ("INVALID", "WAL-ERR-DEL-102")
+    if child["delegatedPurpose"] != parent["purpose"]:
+        return ("INVALID", "WAL-ERR-DEL-103")
+    if (child["validFrom"] < parent["validFrom"]
+            or child["validUntil"] > parent["validUntil"]):
+        return ("INVALID", "WAL-ERR-DEL-104")
+    return ("VALID", None)
+
+if __name__ == "__main__":
+    # cross-check mode: read JSON {domain, record, signature, pubkey}
+    data = json.load(sys.stdin)
+    rec = data["record"]
+    unsigned = {k: v for k, v in rec.items() if k != "signature"}
+    print(json.dumps({
+        "canonical": canon(unsigned),
+        "digest": digest_record(data["domain"], unsigned),
+        "signatureValid": verify_signed(
+            data["domain"], rec, rec["signature"], data["pubkey"]),
+    }, sort_keys=True))

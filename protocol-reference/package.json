@@ -1,0 +1,9 @@
+{
+  "name": "wal-protocol-reference",
+  "version": "0.1.0-draft",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test tests/vectors.test.js tests/vectors2.test.js"
+  }
+}

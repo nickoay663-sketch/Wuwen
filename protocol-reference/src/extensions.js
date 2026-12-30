@@ -1,0 +1,330 @@
+'use strict';
+// WAL reference extensions: remaining schemas, state-machine
+// engine, append-only audit log, persistent challenge store,
+// monotonic file anchor, and remaining verdict rules.
+// Local reference only. SECURITY UNPROVEN.
+const fs = require('node:fs');
+const W = require('./wal.js');
+const { WalError } = W;
+const invalid = (code, clause, stage='validate') =>
+  new WalError(code, 'INVALID', clause, stage);
+const unknown = (code, clause, stage='validate') =>
+  new WalError(code, 'UNKNOWN', clause, stage);
+const frozen = (code, clause, stage='validate') =>
+  new WalError(code, 'FROZEN', clause, stage);
+
+// ---- remaining schemas ----
+W.ENUMS.expiryPolicy = ['SINGLE_USE', 'TIME_BOUND'];
+W.SCHEMAS.FreshnessChallenge.fields.expiryPolicy =
+  ['EN', 1, 'expiryPolicy'];
+Object.assign(W.SCHEMAS, {
+  GovernanceAuthorityRecord: { domain: 'WAL-GOVERNANCE-AUTHORITY', fields: {
+    governanceId:['ID',1], rootAnchorRef:['DG',1], authoritySubject:['ID',1],
+    authorityScope:['ARSCOPE',1], authorityConstraints:['ARSCOPE',1],
+    validFrom:['SQ',1], validUntil:['SQ',1], authorityEpoch:['EP',1],
+    revocationStatus:['EN',1,'revocationStatus'],
+    authorizationEvidence:['ARDG',1], issuerKeyId:['DG',1],
+    signature:['SG',1] } },
+  GovernanceAuthorizationConsumption: { domain: 'WAL-GOV-CONSUMPTION', fields: {
+    authorizationId:['ID',1], actionId:['ID',1], subjectId:['ID',1],
+    target:['ID',1], actionDigest:['DG',1], governanceEpoch:['EP',1],
+    consumptionSequence:['SQ',1], executionReference:['DG',1],
+    issuerKeyId:['DG',1], signature:['SG',1] } },
+  GovernanceStateHead: { domain: 'WAL-GOVERNANCE-HEAD', fields: {
+    governanceDomain:['ID',1], governanceEpoch:['EP',1], sequence:['SQ',1],
+    stateDigest:['DG',1], previousDigest:['DG',1],
+    specificationDigest:['DG',1], authorizationDigest:['DG',1],
+    revocationDigest:['DG',1], freezeStatus:['EN',1,'freezeStatus'],
+    issuerKeyId:['DG',1], signature:['SG',1] } },
+  AuditEvent: { domain: 'WAL-AUDIT-EVENT', fields: {
+    eventId:['ID',1], governanceDomain:['ID',1],
+    eventType:['EN',1,'eventType'], sequence:['SQ',1],
+    previousEventDigest:['DG',1], stage:['ID',1],
+    verdict:['EN',1,'verdict'], evidenceRefs:['ARDG',1],
+    issuerKeyId:['DG',1], signature:['SG',1] } },
+});
+
+// ---- state-machine engine (prep package section 4) ----
+// table[machine]["STATE+event"] = nextState ; unlisted = INVALID (T1)
+const MACHINES = {
+  genesis: {
+    'UNBOUND+declare': 'BOUND_UNVERIFIED',
+    'BOUND_UNVERIFIED+verify_pass': 'VERIFIED',
+    'BOUND_UNVERIFIED+verify_fail': 'UNKNOWN',
+    'BOUND_UNVERIFIED+conflict': 'DISPUTED',
+    'VERIFIED+dispute': 'DISPUTED',
+    'VERIFIED+compromise': 'COMPROMISED',
+    'VERIFIED+revoke': 'REVOKED',
+    'DISPUTED+migrate_authorized': 'VERIFIED',
+    'COMPROMISED+migrate_authorized': 'VERIFIED',
+    'UNKNOWN+migrate_authorized': 'VERIFIED',
+  },
+  authorization: {
+    'DRAFT+create': 'CREATED',
+    'CREATED+activate_begin': 'ACTIVATION_VALIDATION',
+    'ACTIVATION_VALIDATION+pass': 'ACTIVE',
+    'ACTIVATION_VALIDATION+unknown': 'UNKNOWN',
+    'ACTIVATION_VALIDATION+violation': 'CREATED',
+    'ACTIVE+suspend': 'SUSPENDED',
+    'SUSPENDED+revalidate': 'REVALIDATION',
+    'REVALIDATION+pass': 'ACTIVE',
+    'REVALIDATION+compromise': 'REVOKED',
+    'ACTIVE+revoke': 'REVOKED', 'SUSPENDED+revoke': 'REVOKED',
+    'ACTIVE+expire': 'EXPIRED', 'ACTIVE+terminate': 'TERMINATED',
+    'ACTIVE+conflict': 'DISPUTED',
+    'UNKNOWN+adjudicate_active': 'ACTIVE',
+    'UNKNOWN+adjudicate_revoked': 'REVOKED',
+    'DISPUTED+adjudicate_active': 'ACTIVE',
+    'DISPUTED+adjudicate_revoked': 'REVOKED',
+  },
+  delegation: {
+    'PROPOSED+pass': 'ACTIVE', 'PROPOSED+unknown': 'UNKNOWN',
+    'PROPOSED+exceed': 'REJECTED',
+    'ACTIVE+parent_suspend': 'SUSPENDED',
+    'ACTIVE+parent_revoke': 'REVOKED',
+    'ACTIVE+epoch_switch': 'EXPIRED',
+    'ACTIVE+composition_expand': 'FROZEN',
+    'UNKNOWN+revalidate_pass': 'ACTIVE',
+    'UNKNOWN+revalidate_fail': 'REJECTED',
+  },
+  governanceDomain: {
+    'ACTIVE+request': 'VALIDATING',
+    'VALIDATING+pass': 'COMMITTING',
+    'VALIDATING+violation': 'ACTIVE',
+    'VALIDATING+unknown': 'UNKNOWN',
+    'COMMITTING+committed': 'ACTIVE',
+    'COMMITTING+result_unknown': 'UNKNOWN',
+    'UNKNOWN+query_committed': 'ACTIVE',
+    'UNKNOWN+query_not_committed': 'ACTIVE',
+    'UNKNOWN+query_still_unknown': 'UNKNOWN',
+    'ACTIVE+fork': 'FROZEN', 'ACTIVE+freeze': 'FROZEN',
+    'FROZEN+unfreeze_authorized': 'ACTIVE',
+    'ACTIVE+epoch_switch': 'ACTIVE',
+  },
+  witness: {
+    'UNBOUND+bind': 'BOUND',
+    'BOUND+advance_pass': 'ADVANCED',
+    'ADVANCED+advance_pass': 'ADVANCED',
+    'BOUND+unknown': 'UNKNOWN', 'ADVANCED+unknown': 'UNKNOWN',
+    'UNKNOWN+revalidate_pass': 'ADVANCED',
+    'UNKNOWN+still_unknown': 'UNKNOWN',
+    'BOUND+fork': 'FROZEN', 'ADVANCED+fork': 'FROZEN',
+    'BOUND+rollback': 'FROZEN', 'ADVANCED+rollback': 'FROZEN',
+    'FROZEN+migrate_authorized': 'BOUND',
+  },
+  key: {
+    'ACTIVE+rotate': 'RETIRED', 'ACTIVE+revoke': 'REVOKED',
+    'ACTIVE+suspect_compromise': 'FROZEN',
+    'FROZEN+confirm_compromise': 'REVOKED',
+    'FROZEN+unconfirmable': 'FROZEN',
+  },
+  runtime: {
+    'APPROVED+measure_match': 'ACTIVE',
+    'APPROVED+mismatch': 'FROZEN', 'ACTIVE+mismatch': 'FROZEN',
+    'ACTIVE+unauthorized_change': 'FROZEN',
+    'ACTIVE+rollback': 'FROZEN',
+    'ACTIVE+dependency_unknown': 'UNKNOWN',
+    'ACTIVE+proof_expired': 'UNKNOWN',
+    'UNKNOWN+fresh_proof_match': 'ACTIVE',
+    'FROZEN+authorized_update_verified': 'APPROVED',
+  },
+  specChange: {
+    'CURRENT+propose': 'PROPOSED', 'PROPOSED+classify': 'CLASSIFIED',
+    'CLASSIFIED+analyze': 'ANALYZED', 'ANALYZED+authorize': 'AUTHORIZED',
+    'AUTHORIZED+validate_pass': 'VALIDATED',
+    'VALIDATED+commit': 'COMMITTED', 'COMMITTED+activate': 'ACTIVE',
+  },
+  freshness: {
+    'ISSUED+consume_valid': 'CONSUMED',
+    'ISSUED+replay': 'REJECTED', 'ISSUED+expired': 'EXPIRED',
+    'ISSUED+consumption_unknown': 'UNKNOWN',
+    'CONSUMED+resubmit': 'REJECTED',
+  },
+  verifier: {
+    'AGREE+consistent': 'AGREE', 'AGREE+conflict': 'FROZEN',
+    'CONFLICT+unclear': 'UNKNOWN',
+    'FROZEN+authorized_resolution': 'AGREE',
+  },
+};
+function transition(machine, state, event) {
+  const table = MACHINES[machine];
+  if (!table) throw invalid('WAL-ERR-FMT-003', 'FMT-03', 'state-machine');
+  const next = table[`${state}+${event}`];
+  if (!next)
+    throw invalid('WAL-ERR-FMT-007', 'T1', `state:${machine}:${state}+${event}`);
+  return next;
+}
+
+// ---- append-only audit log (hash-chained, file-persisted) ----
+class AuditLog {
+  constructor(file) {
+    this.file = file; this.events = [];
+    if (file && fs.existsSync(file)) {
+      const lines = fs.readFileSync(file, 'utf8').split('\n')
+        .filter(Boolean);
+      this.events = lines.map(l => W.parseStrict(l));
+      this.verify();
+    }
+  }
+  headDigest() {
+    if (!this.events.length) return '0'.repeat(64);
+    return W.digestRecord('WAL-AUDIT-EVENT',
+      W.unsignedPart(this.events[this.events.length - 1]));
+  }
+  append(event) {
+    const expectedSeq = this.events.length + 1;
+    if (event.sequence !== expectedSeq)
+      throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:sequence');
+    if (event.previousEventDigest !== this.headDigest())
+      throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:chain');
+    W.validateRecord('AuditEvent', event);
+    this.events.push(event);
+    if (this.file)
+      fs.appendFileSync(this.file, W.canonicalize(event) + '\n');
+    return { verdict: 'VALID', head: this.headDigest() };
+  }
+  verify() {
+    let prev = '0'.repeat(64);
+    this.events.forEach((e, idx) => {
+      if (e.sequence !== idx + 1 || e.previousEventDigest !== prev)
+        throw invalid('WAL-ERR-VER-112', 'VER-12', 'audit:verify');
+      W.validateRecord('AuditEvent', e);
+      prev = W.digestRecord('WAL-AUDIT-EVENT', W.unsignedPart(e));
+    });
+    return { verdict: 'VALID', count: this.events.length, head: prev };
+  }
+}
+
+// ---- persistent one-time challenge store ----
+class PersistentChallengeStore {
+  constructor(file) {
+    this.file = file; this.consumed = new Set();
+    if (file && fs.existsSync(file))
+      for (const l of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean))
+        this.consumed.add(l);
+  }
+  consume(challenge, response, ctx) {
+    if (this.consumed.has(challenge.challengeId))
+      throw invalid('WAL-ERR-FRS-104', 'FRS-04', 'freshness');
+    const inner = new W.ChallengeStore();
+    const r = inner.consume(challenge, response, ctx);
+    this.consumed.add(challenge.challengeId);
+    if (this.file)
+      fs.appendFileSync(this.file, challenge.challengeId + '\n');
+    return r;
+  }
+}
+
+// ---- monotonic file anchor (local only; independence UNPROVEN) ----
+class FileAnchor {
+  constructor(file) { this.file = file; }
+  read() {
+    if (!fs.existsSync(this.file)) return null;
+    return W.parseStrict(fs.readFileSync(this.file, 'utf8').trim());
+  }
+  advance(seq, digest) {
+    const cur = this.read();
+    if (cur) {
+      if (seq < cur.seq)
+        throw frozen('WAL-ERR-FRS-103', 'FRS-03', 'anchor:rollback');
+      if (seq === cur.seq && digest !== cur.digest)
+        throw new WalError('WAL-ERR-CON-101', 'CONFLICT', 'CON-01', 'anchor');
+      if (seq === cur.seq) return { verdict: 'VALID', idempotent: true };
+    }
+    const tmp = this.file + '.tmp';
+    fs.writeFileSync(tmp, W.canonicalize({ seq, digest }) + '\n');
+    fs.renameSync(tmp, this.file); // atomic rename
+    return { verdict: 'VALID' };
+  }
+}
+
+// ---- remaining verdict rules ----
+function validateGenesis(g, ctx) {
+  // ctx: {humanDeclaration, identityEvidenceIndependent,
+  //       externalEvidence, selfSignedOnly}
+  if (ctx.selfSignedOnly)
+    throw invalid('WAL-ERR-GEN-103', 'GEN-03', 'genesis');
+  if (!ctx.humanDeclaration)
+    throw unknown('WAL-ERR-GEN-101', 'GEN-01', 'genesis');
+  if (!ctx.identityEvidenceIndependent)
+    throw unknown('WAL-ERR-GEN-102', 'GEN-02', 'genesis');
+  if (!ctx.externalEvidence)
+    throw unknown('WAL-ERR-GEN-106', 'GEN-06', 'genesis');
+  if (g.initialSpecificationDigest !== ctx.expectedSpecDigest)
+    throw invalid('WAL-ERR-GEN-105', 'GEN-05', 'genesis');
+  return { verdict: 'VALID' };
+}
+function delegationComposition(parentScope, childScopes) {
+  const union = [...new Set(childScopes.flat())];
+  if (!union.every(x => parentScope.includes(x)))
+    throw invalid('WAL-ERR-DEL-109', 'DEL-08', 'delegation');
+  // composition also fails if combined children reconstitute
+  // a power the parent withheld from any single delegatee
+  // only when parent marked scope non-combinable; handled by caller.
+  return { verdict: 'VALID', union };
+}
+function validateObservation(obs, ctx) {
+  // ctx: {singleSnapshot, authorityHeadSeq, dependencyComplete}
+  if (obs.completenessStatus !== 'COMPLETE' ||
+      ctx.dependencyComplete !== true)
+    throw unknown('WAL-ERR-WIT-108', 'WIT-08', 'observation');
+  if (ctx.singleSnapshot !== true)
+    throw invalid('WAL-ERR-WIT-107', 'WIT-07', 'observation');
+  if (obs.snapshotSequence !== ctx.authorityHeadSeq)
+    throw unknown('WAL-ERR-WIT-110', 'WIT-10', 'observation');
+  if (obs.extractionEndBoundary < obs.extractionStartBoundary)
+    throw invalid('WAL-ERR-WIT-109', 'WIT-09', 'observation');
+  return { verdict: 'VALID' };
+}
+function historicalSignatureUse(ctx) {
+  // ctx: {cryptoValid, authorityAtTime, currentAuthority}
+  if (ctx.currentAuthority !== 'ACTIVE')
+    throw invalid('WAL-ERR-KEY-107', 'KEY-01', 'key');
+  if (ctx.authorityAtTime === undefined)
+    throw unknown('WAL-ERR-KEY-111', 'KEY-05', 'key');
+  if (!ctx.cryptoValid)
+    throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'key');
+  return { verdict: 'VALID' };
+}
+function runtimeMeasurement(ctx) {
+  // ctx: {approvedDigest, measuredDigest, proofFresh, authorized}
+  if (ctx.measuredDigest === undefined || ctx.proofFresh !== true)
+    throw unknown('WAL-ERR-RUN-103', 'RUN-03', 'runtime');
+  if (ctx.measuredDigest !== ctx.approvedDigest)
+    throw frozen(ctx.authorized ? 'WAL-ERR-RUN-102' : 'WAL-ERR-RUN-102',
+      'RUN-02', 'runtime');
+  return { verdict: 'VALID' };
+}
+function independenceClaim(ctx) {
+  // ctx: {sharedAdmin, sharedRecovery, sharedFailureDomain,
+  //       claimsIndependent, disclosesSingleGovernance}
+  if (ctx.disclosesSingleGovernance !== true)
+    throw invalid('WAL-ERR-IND-104', 'IND-04', 'independence');
+  if (ctx.claimsIndependent &&
+      (ctx.sharedAdmin || ctx.sharedRecovery || ctx.sharedFailureDomain))
+    throw invalid('WAL-ERR-IND-102', 'IND-02', 'independence');
+  if (ctx.commonCompromise)
+    throw frozen('WAL-ERR-IND-103', 'IND-03', 'independence');
+  return { verdict: 'VALID',
+    independence: ctx.claimsIndependent ? 'CLAIMED' : 'UNKNOWN' };
+}
+function errorCorrection(ctx) {
+  // ctx: {deletesHistory, independentAuthorization,
+  //       impactKnown, revivesRevoked}
+  if (ctx.deletesHistory)
+    throw invalid('WAL-ERR-ERR-101', 'ERR-01', 'correction');
+  if (ctx.revivesRevoked)
+    throw invalid('WAL-ERR-ERR-105', 'ERR-05', 'correction');
+  if (ctx.independentAuthorization !== true)
+    throw invalid('WAL-ERR-ERR-103', 'ERR-03', 'correction');
+  if (ctx.impactKnown !== true)
+    throw frozen('WAL-ERR-ERR-104', 'ERR-04', 'correction');
+  return { verdict: 'VALID' };
+}
+
+module.exports = {
+  MACHINES, transition, AuditLog, PersistentChallengeStore,
+  FileAnchor, validateGenesis, delegationComposition,
+  validateObservation, historicalSignatureUse, runtimeMeasurement,
+  independenceClaim, errorCorrection,
+};
