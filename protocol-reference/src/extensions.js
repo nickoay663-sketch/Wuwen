@@ -847,8 +847,11 @@ class ExpressionGate {
   // tamper-proof against the caller itself. That is residual R6
   // (caller code trusted) unless the gate runs as its own process.
   constructor({ keyRegistry, contradictedDigests, seqOf,
-                maxClaimWindow, ledger, executors, requireAuthSignature }) {
+                maxClaimWindow, ledger, executors, requireAuthSignature,
+                governorKeyId }) {
     this.requireAuthSignature = requireAuthSignature === true;
+    this.governorKeyId = governorKeyId || null;
+    this.epoch = 1;
     if (!Number.isSafeInteger(maxClaimWindow) || maxClaimWindow <= 0 ||
         typeof seqOf !== 'function' || !ledger ||
         typeof ledger.validateAndConsume !== 'function')
@@ -867,7 +870,7 @@ class ExpressionGate {
   commit(request) {
     // whole-request snapshot: serialize then parse, use only the copy
     const onAudit = request && request.onAudit;
-    const { auth, ctx, action, basisClaim } =
+    const { auth, ctx, action, basisClaim, governorAssumption } =
       JSON.parse(JSON.stringify(request));
     if (!auth || !auth.authorizationId || !action || !action.type)
       return { ok: false, verdict: 'INVALID', code: 'WAL-ERR-EXP-107' };
@@ -893,7 +896,21 @@ class ExpressionGate {
       expectedDomain: auth && auth.governanceDomain,
       expectedAuthorizationId: auth && auth.authorizationId,
       expectedActionDigest: actionDigest });
-    if (evaluated.correspondenceState !== 'CORROBORATED') {
+    let assumed = false;
+    if (evaluated.correspondenceState === 'SUSPENDED' &&
+        governorAssumption && this.governorKeyId) {
+      const g = governorAssumption;
+      const entry = this.#keyRegistry[this.governorKeyId];
+      try {
+        if (!entry || g.claimDigest !== evaluated.claimDigest ||
+            g.actionDigest !== actionDigest || !g.reasonDigest ||
+            !(g.validUntil >= ctx.seq)) throw new Error('assumption');
+        W.verifySignedRecord('GovernorAssumptionRecord', g,
+          entry.rawPubHex, undefined, this.#keyRegistry);
+        assumed = true;
+      } catch { assumed = false; }
+    }
+    if (evaluated.correspondenceState !== 'CORROBORATED' && !assumed) {
       safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
         correspondenceState: evaluated.correspondenceState,
         claimDigest: evaluated.claimDigest });
@@ -907,10 +924,19 @@ class ExpressionGate {
     const boundCtx = { ...ctx, basisClaimDigest: evaluated.claimDigest,
       actionDigest };
     const finish = r => ({ ...r,
-      correspondenceState: evaluated.correspondenceState,
+      correspondenceState: assumed ? 'GOVERNOR_ASSUMED'
+        : evaluated.correspondenceState,
       basisClaimDigest: evaluated.claimDigest });
+    const token = { actionDigest, epoch: this.epoch,
+      authorizationId: auth.authorizationId };
     const r = commitProtectedAction({ auth, ctx: boundCtx,
-      ledger: this.#ledger, execute: () => executor(action.params),
+      ledger: this.#ledger,
+      execute: () => {
+        if (token.epoch !== this.epoch)
+          throw Object.assign(new Error('epoch'),
+            { verdict: 'FROZEN', code: 'WAL-ERR-EXP-110' });
+        return executor(action.params, token);
+      },
       onAudit });
     return (r && typeof r.then === 'function') ? r.then(finish) : finish(r);
   }
@@ -920,5 +946,10 @@ function reconstructClaim(oldClaim, newClaim) {
     throw unknown('WAL-ERR-EXP-109', 'EXP-09', 'reconstruct');
   return { ...newClaim, correspondenceState: 'RECONSTRUCTED' };
 }
-Object.assign(module.exports, { evaluateClaim, ExpressionGate,
+function claimView(records) {
+  const sorted = [...records].sort((a, b) => a.seq - b.seq);
+  return { current: sorted[sorted.length - 1] || null,
+    history: sorted };
+}
+Object.assign(module.exports, { evaluateClaim, ExpressionGate, claimView,
   reconstructClaim });

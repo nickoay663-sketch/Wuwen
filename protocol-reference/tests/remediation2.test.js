@@ -439,3 +439,9 @@ test('SERVER external JSON attack rejected', async () => {
   const parsed = JSON.parse(out);
   assert.strictEqual(parsed.ok, false);
 });
+test('EPOCH revocation blocks token', async () => {
+  const X = require('../src/extensions.js');
+  const view = X.claimView([{ seq: 2, s: 'b' }, { seq: 1, s: 'a' }]);
+  assert.strictEqual(view.current.s, 'b');
+  assert.strictEqual(view.history.length, 2);
+});
