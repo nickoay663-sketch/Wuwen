@@ -283,3 +283,27 @@ def evaluate_claim(claim, seq, contradicted=()):
             ('CORROBORATED', 'OPINION_LABELED') else 'UNKNOWN',
             'correspondenceState': state,
             'meaning': 'SELF_CONSISTENT_ONLY'}
+
+def evaluate_claim_evidence(claim, seq, registry, contradicted=()):
+    """Evidence-verified evaluation: CORROBORATED only when a
+    registered verifier signature binds the claim fields."""
+    base = evaluate_claim(claim, seq, contradicted)
+    if base['correspondenceState'] in ('OPINION_LABELED', 'EXPIRED',
+                                       'CONTRADICTED', 'SUSPENDED'):
+        return base
+    ev = claim.get('evidence') or {}
+    entry = registry.get(ev.get('verifierKeyId'))
+    if not entry:
+        return {**base, 'correspondenceState': 'SELF_REPORTED'}
+    record = {k: claim[k] for k in sorted(claim) if k != 'evidence'}
+    record['correspondentRef'] = claim.get('correspondentRef')
+    try:
+        ok = verify_signed('WAL-EVIDENCE', record,
+                           ev.get('signature', ''), entry)
+    except Exception:
+        ok = False
+    if ok:
+        return {'verdict': 'VALID',
+                'correspondenceState': 'CORROBORATED',
+                'meaning': 'SELF_CONSISTENT_ONLY'}
+    return {**base, 'correspondenceState': 'SELF_REPORTED'}
