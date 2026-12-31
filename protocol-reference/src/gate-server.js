@@ -1,0 +1,54 @@
+// WAL gate independent process. Config from operator environment:
+// keyRegistry, contradictedDigests, maxClaimWindow, ledgerFile
+// (required), seqFile (persistent sequence, required).
+// Requests: one JSON per line. Op: commit only.
+// Commit consumes authorization and records the action inside this
+// process; it returns a verdict, never executes caller code.
+const fs = require('node:fs');
+const readline = require('node:readline');
+const X = require('./extensions.js');
+const config = JSON.parse(process.env.WAL_GATE_CONFIG || '{}');
+if (!config.ledgerFile || !config.seqFile ||
+    !Number.isSafeInteger(config.maxClaimWindow)) {
+  process.stderr.write('gate config incomplete\n'); process.exit(2);
+}
+let lastSeq = null;
+function seqOf() {
+  const seq = JSON.parse(fs.readFileSync(config.seqFile, 'utf8')).seq;
+  if (!Number.isSafeInteger(seq) || seq <= 0 ||
+      (lastSeq !== null && seq < lastSeq))
+    throw Object.assign(new Error('seq'), { verdict: 'UNKNOWN',
+      code: 'WAL-ERR-EXP-108' });
+  lastSeq = seq;
+  return seq;
+}
+const auditFile = config.auditFile;
+function audit(ev) {
+  if (auditFile) fs.appendFileSync(auditFile,
+    JSON.stringify({ ...ev, atSeq: lastSeq }) + '\n');
+}
+const gate = new X.ExpressionGate({
+  keyRegistry: config.keyRegistry || {},
+  contradictedDigests: new Set(config.contradictedDigests || []),
+  seqOf, maxClaimWindow: config.maxClaimWindow,
+  ledger: new X.ConsumptionLedger(config.ledgerFile),
+  executors: { RECORD: params => ({ recorded: params }) },
+  requireAuthSignature: true,
+});
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', async line => {
+  let out;
+  try {
+    const req = JSON.parse(line);
+    if (req.op === 'commit') {
+      out = await gate.commit({ ...req.request, onAudit: audit });
+      audit({ type: out.ok ? 'COMMIT_ACCEPTED' : 'COMMIT_REJECTED',
+        code: out.code || null });
+    }
+    else out = { ok: false, verdict: 'UNKNOWN', code: 'WAL-ERR-EXP-106' };
+  } catch (e) {
+    out = { ok: false, verdict: (e && e.verdict) || 'UNKNOWN',
+            code: (e && e.code) || 'WAL-ERR-GEN-001' };
+  }
+  process.stdout.write(JSON.stringify(out) + '\n');
+});

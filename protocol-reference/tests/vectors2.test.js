@@ -47,11 +47,12 @@ test('TV-GEN-001 self-signed genesis', () =>
     { initialSpecificationDigest: DG },
     { selfSignedOnly: true, humanDeclaration: true,
       identityEvidenceIndependent: true, externalEvidence: true,
-      expectedSpecDigest: DG }), 'WAL-ERR-GEN-103', 'INVALID'));
+      expectedSpecDigest: DG }), 'WAL-ERR-GEN-103', 'UNKNOWN'));
 test('TV-GEN-002 no identity evidence', () =>
   expectError(() => X.validateGenesis(
     { initialSpecificationDigest: DG },
-    { humanDeclaration: true, identityEvidenceIndependent: false,
+    { selfSignedOnly: false, humanDeclaration: true,
+      identityEvidenceIndependent: false,
       externalEvidence: true, expectedSpecDigest: DG }),
     'WAL-ERR-GEN-102', 'UNKNOWN'));
 test('TV-DEL-006 composition expansion', () =>

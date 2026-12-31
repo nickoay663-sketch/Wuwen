@@ -352,3 +352,90 @@ test('CLAUDE5 legacy v1 state replay does not freeze', () => {
   expectError(() => dom.advance(r1), 'WAL-ERR-CON-102', 'INVALID');
   assert.strictEqual(dom.frozen, false);
 });
+test('ENTRY gate binds consume+execute once, auth single-use', () => {
+  const crypto = require('node:crypto');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const rawHex = publicKey.export({ type: 'spki', format: 'der' })
+    .subarray(-32).toString('hex');
+  const keyId = W.keyIdFromRaw(Buffer.from(rawHex, 'hex'));
+  const action = { type: 'EXECUTE', params: { target: 'x' } };
+  const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+  const claim = { claimId: 'c-9', speakerId: 'ai-1',
+    statementDigest: 'a'.repeat(64), claimKind: 'FACT',
+    correspondentRef: 'user-home', validUntil: 99,
+    governanceDomain: 'd-1' };
+  const unsigned = { claimId: claim.claimId, speakerId: claim.speakerId,
+    statementDigest: claim.statementDigest, claimKind: claim.claimKind,
+    correspondentRef: claim.correspondentRef, validUntil: 99,
+    governanceDomain: 'd-1', authorizationId: 'auth-9', actionDigest,
+    verifierKeyId: keyId };
+  claim.evidence = { verifierKeyId: keyId, authorizationId: 'auth-9',
+    actionDigest,
+    signature: W.signRecord('WAL-EXPRESSION-EVIDENCE', unsigned, privateKey) };
+  let ran = 0;
+  const gate = new X.ExpressionGate({ seqOf: () => 5, maxClaimWindow: 1000,
+    ledger: new X.ConsumptionLedger(path.join(tmp(), 'consume.log')),
+    executors: { EXECUTE: () => { ran++; return 'done'; } },
+    keyRegistry: { [keyId]: { rawPubHex: rawHex, purpose: 'VERIFICATION' } } });
+  const auth = { authorizationId: 'auth-9', subjectId: 's-1',
+    governanceDomain: 'd-1', purpose: 'EXECUTION', governanceEpoch: 1,
+    validFrom: 1, validUntil: 9, authorityScope: ['EXECUTE'],
+    revocationStatus: 'ACTIVE' };
+  const ctx = { subjectId: 's-1', actionId: 'act-9', scope: ['EXECUTE'],
+    purpose: 'EXECUTION', domain: 'd-1', epoch: 1, seq: 5,
+    revocationKnown: true, dependenciesValid: true, consumed: false };
+  const r1 = gate.commit({ auth, ctx, action, basisClaim: claim });
+  assert.strictEqual(r1.ok, true);
+  const r2 = gate.commit({ auth, ctx: { ...ctx, actionId: 'act-10' },
+    action, basisClaim: claim });
+  assert.strictEqual(r2.ok, false);
+  assert.strictEqual(ran, 1);
+});
+test('EXP suspended claim blocks bound action', () => {
+  const claim = { claimId: 'c-1', speakerId: 'ai-1',
+    statementDigest: 'a'.repeat(64), claimKind: 'FACT', validUntil: 99 };
+  const r = X.evaluateClaim(claim, { seq: 5 });
+  assert.strictEqual(r.correspondenceState, 'SUSPENDED');
+  const ledger = new X.ConsumptionLedger(path.join(tmp(), 'c.log'));
+  let ran = 0;
+  const gate = new X.ExpressionGate({ seqOf: () => 5,
+    maxClaimWindow: 1000, ledger, executors: {}, keyRegistry: {} });
+  const out = gate.commit({ auth: {}, ctx: {},
+    action: { type: 'EXECUTE', params: {} }, basisClaim: claim });
+  assert.strictEqual(out.ok, false);
+  assert.strictEqual(ran, 0);
+});
+test('EXP opinion labeled, self-reported not upgraded', () => {
+  const base = { claimId: 'c-2', speakerId: 'ai-1',
+    statementDigest: 'b'.repeat(64), validUntil: 99 };
+  assert.strictEqual(X.evaluateClaim({ ...base, claimKind: 'OPINION' }, { seq: 5 })
+    .correspondenceState, 'OPINION_LABELED');
+  assert.strictEqual(X.evaluateClaim({ ...base, claimKind: 'FACT',
+    correspondentRef: 'user-home' }, { seq: 5 })
+    .correspondenceState, 'SELF_REPORTED');
+});
+test('SERVER external JSON attack rejected', async () => {
+  const { spawn } = require('node:child_process');
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'seq.json'), '{"seq":20}');
+  const env = { ...process.env, WAL_GATE_CONFIG: JSON.stringify({
+    maxClaimWindow: 1000, ledgerFile: path.join(dir, 'ledger.log'),
+    seqFile: path.join(dir, 'seq.json'),
+    auditFile: path.join(dir, 'audit.log'), keyRegistry: {} }) };
+  const proc = spawn('node', ['src/gate-server.js'], { env });
+  const req = { op: 'commit', request: {
+    auth: { authorizationId: 'au-1', governanceDomain: 'd-1' },
+    ctx: {}, action: { type: 'toString', params: {} },
+    basisClaim: { claimId: 'c1', speakerId: 'ai',
+      statementDigest: 'a'.repeat(64), claimKind: 'FACT',
+      validUntil: 99 } } };
+  const out = await new Promise(resolve => {
+    let buf = '';
+    proc.stdout.on('data', d => { buf += d;
+      if (buf.includes('\n')) resolve(buf.trim()); });
+    proc.stdin.write(JSON.stringify(req) + '\n');
+  });
+  proc.kill();
+  const parsed = JSON.parse(out);
+  assert.strictEqual(parsed.ok, false);
+});

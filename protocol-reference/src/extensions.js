@@ -240,7 +240,7 @@ class AuditLog {
       if (this.file)
         appendDurable(this.file, W.canonicalize(event) + '\n');
       this.#events.push(event); // only after durable write succeeds
-      return { verdict: 'VALID', head: this.headDigest() };
+      return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED', head: this.headDigest() };
     });
   }
   verifyEventSignature(e) {
@@ -266,7 +266,7 @@ class AuditLog {
       this.verifyEventSignature(e);
       prev = W.digestRecord('WAL-AUDIT-EVENT', W.unsignedPart(e));
     });
-    return { verdict: 'VALID', count: this.#events.length, head: prev };
+    return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED', count: this.#events.length, head: prev };
   }
 }
 
@@ -335,11 +335,11 @@ class FileAnchor {
         if (seq === cur.seq && digest !== cur.digest)
           throw new WalError('WAL-ERR-CON-101', 'CONFLICT', 'CON-01',
             'anchor');
-        if (seq === cur.seq) return { verdict: 'VALID', idempotent: true };
+        if (seq === cur.seq) return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED', idempotent: true };
       }
       writeAtomicDurable(this.file,
         W.canonicalize({ seq, digest }) + '\n');
-      return { verdict: 'VALID' };
+      return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
     });
   }
 }
@@ -348,17 +348,29 @@ class FileAnchor {
 function validateGenesis(g, ctx) {
   // ctx: {humanDeclaration, identityEvidenceIndependent,
   //       externalEvidence, selfSignedOnly}
-  if (ctx.selfSignedOnly)
-    throw invalid('WAL-ERR-GEN-103', 'GEN-03', 'genesis');
+  if (ctx.selfSignedOnly !== false)
+    throw unknown('WAL-ERR-GEN-103', 'GEN-03', 'genesis:self-signed-unknown');
   if (!ctx.humanDeclaration)
     throw unknown('WAL-ERR-GEN-101', 'GEN-01', 'genesis');
   if (!ctx.identityEvidenceIndependent)
     throw unknown('WAL-ERR-GEN-102', 'GEN-02', 'genesis');
-  if (!ctx.externalEvidence)
+  if (!ctx.externalEvidence ||
+      !Array.isArray(g.identityBindingEvidence) ||
+      g.identityBindingEvidence.length === 0 ||
+      !Array.isArray(g.externalEvidenceRefs) ||
+      g.externalEvidenceRefs.length === 0 ||
+      !Array.isArray(g.confirmationEvidence) ||
+      g.confirmationEvidence.length === 0 ||
+      [...g.identityBindingEvidence, ...g.externalEvidenceRefs,
+       ...g.confirmationEvidence].every(d => /^0+$/.test(d)))
     throw unknown('WAL-ERR-GEN-106', 'GEN-06', 'genesis');
+  if (!ctx.keyRegistry || !g.publicKey)
+    throw unknown('WAL-ERR-GEN-104', 'GEN-04', 'genesis:signature-unverified');
+  W.verifySignedRecord('GenesisTrustAnchor', g, g.publicKey,
+    undefined, ctx.keyRegistry);
   if (g.initialSpecificationDigest !== ctx.expectedSpecDigest)
     throw invalid('WAL-ERR-GEN-105', 'GEN-05', 'genesis');
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function delegationComposition(parentScope, childScopes) {
   const union = [...new Set(childScopes.flat())];
@@ -367,7 +379,7 @@ function delegationComposition(parentScope, childScopes) {
   // composition also fails if combined children reconstitute
   // a power the parent withheld from any single delegatee
   // only when parent marked scope non-combinable; handled by caller.
-  return { verdict: 'VALID', union };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED', union };
 }
 function validateObservation(obs, ctx) {
   // ctx: {singleSnapshot, authorityHeadSeq, dependencyComplete}
@@ -380,7 +392,7 @@ function validateObservation(obs, ctx) {
     throw unknown('WAL-ERR-WIT-110', 'WIT-10', 'observation');
   if (obs.extractionEndBoundary < obs.extractionStartBoundary)
     throw invalid('WAL-ERR-WIT-109', 'WIT-09', 'observation');
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function historicalSignatureUse(ctx) {
   // ctx: {cryptoValid, authorityAtTime, currentAuthority}
@@ -390,7 +402,7 @@ function historicalSignatureUse(ctx) {
     throw unknown('WAL-ERR-KEY-111', 'KEY-05', 'key');
   if (!ctx.cryptoValid)
     throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'key');
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function runtimeMeasurement(ctx) {
   // ctx: {approvedDigest, measuredDigest, proofFresh, authorized}
@@ -399,7 +411,7 @@ function runtimeMeasurement(ctx) {
   if (ctx.measuredDigest !== ctx.approvedDigest)
     throw frozen(ctx.authorized ? 'WAL-ERR-RUN-102' : 'WAL-ERR-RUN-102',
       'RUN-02', 'runtime');
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function independenceClaim(ctx) {
   // ctx: {sharedAdmin, sharedRecovery, sharedFailureDomain,
@@ -411,7 +423,7 @@ function independenceClaim(ctx) {
     throw invalid('WAL-ERR-IND-102', 'IND-02', 'independence');
   if (ctx.commonCompromise)
     throw frozen('WAL-ERR-IND-103', 'IND-03', 'independence');
-  return { verdict: 'VALID',
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED',
     independence: ctx.claimsIndependent ? 'CLAIMED' : 'UNKNOWN' };
 }
 function errorCorrection(ctx) {
@@ -425,7 +437,7 @@ function errorCorrection(ctx) {
     throw invalid('WAL-ERR-ERR-103', 'ERR-03', 'correction');
   if (ctx.impactKnown !== true)
     throw frozen('WAL-ERR-ERR-104', 'ERR-04', 'correction');
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 
 module.exports = {
@@ -449,20 +461,25 @@ class ConsumptionLedger {
     if (typeof auth.authorizationId !== 'string' || !IDRE.test(auth.authorizationId) ||
         typeof ctx.actionId !== 'string' || !IDRE.test(ctx.actionId))
       throw invalid('WAL-ERR-FMT-002', 'FMT-02', 'consumption:id-format');
-    const key = auth.authorizationId + ':' + ctx.actionId;
+    // one-time authorization: consumption key is the authorization
+    // itself; the record binds basis claim + action digests.
+    const key = auth.authorizationId;
+    const record = key + ':' + (ctx.basisClaimDigest || '') + ':' +
+      W.digestRecord('WAL-ACTION', { actionId: ctx.actionId,
+        scope: [...(ctx.scope || [])].sort() });
     return withFileLock(this.file, 'WAL-ERR-GOV-117', 'GOV-17', () => {
       if (this.file && fs.existsSync(this.file))
         this.consumed = new Set(readLinesChecked(this.file,
           'WAL-ERR-GOV-117', 'GOV-17')); // re-read inside lock
-      if (this.consumed.has(key))
+      if ([...this.consumed].some(l => l === key || l.startsWith(key + ':')))
         throw invalid('WAL-ERR-GOV-117', 'GOV-17', 'consumption');
       const r = W.validateCurrentAuthorization(auth,
         { ...ctx, consumed: false });
       // durable record before success is returned: a crash before this
       // append means no success was reported and retry stays possible;
       // a crash after it means replay is rejected after restart.
-      if (this.file) appendDurable(this.file, key + '\n');
-      this.consumed.add(key);
+      if (this.file) appendDurable(this.file, record + '\n');
+      this.consumed.add(record);
       return r;
     });
   }
@@ -528,7 +545,7 @@ class DelegationGraph {
         'delegation:revoked-parent');
     W.checkDelegationGraph([...this.#edges, [a, b]]);
     this.#edges.push([a, b]);
-    return { verdict: 'VALID' };
+    return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
   }
   revoke(root) {
     const start = this.canon(root);
@@ -539,7 +556,7 @@ class DelegationGraph {
         if (a === n && !closure.has(b)) { closure.add(b); queue.push(b); }
     }
     for (const n of closure) this.#revoked.add(n);
-    return { verdict: 'VALID', revokedClosure: [...closure] };
+    return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED', revokedClosure: [...closure] };
   }
   assertActive(id) {
     const start = this.canon(id);
@@ -551,7 +568,7 @@ class DelegationGraph {
       for (const [a, b] of this.#edges)
         if (b === n && !seen.has(a)) { seen.add(a); queue.push(a); }
     }
-    return { verdict: 'VALID' };
+    return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
   }
 }
 // E1: stateful witness domain (fork freezes, audit hook)
@@ -693,7 +710,7 @@ class WitnessDomain {
               history: newHistory }) + '\n');
         this.#head = newHead; this.#history = newHistory;
         this.audit({ type: 'COMMIT_ACCEPTED', seq: next.monotonicSeq });
-        return { verdict: 'VALID' };
+        return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
       } catch (e) {
         if (e.verdict === 'CONFLICT') {
           this.#frozen = true;
@@ -725,7 +742,183 @@ function guardedExecute(fn, onAudit) {
     return { ok: true, result };
   } catch (e) { return fail(e); }
 }
+// Single protected entry point: authorization check + one-time
+// consumption + execution are bound together. Vendors integrating
+// WAL should call this, not the primitives beneath it. The result
+// carries the VALID semantics label: self-consistent only, trust
+// source caller-supplied.
+function commitProtectedAction({ auth, ctx, ledger, execute, onAudit }) {
+  if (!ctx || !/^[0-9a-f]{64}$/.test(ctx.basisClaimDigest || '') ||
+      !ledger || typeof ledger.validateAndConsume !== 'function' ||
+      typeof execute !== 'function')
+    return { ok: false, verdict: 'UNKNOWN', code: 'WAL-ERR-GEN-001' };
+  return guardedExecute(() => {
+    ledger.validateAndConsume(auth, ctx);
+    return execute();
+  }, onAudit);
+}
 Object.assign(module.exports, {
   ConsumptionLedger, guardedTransition, DelegationGraph,
   WitnessDomain, guardedExecute,
 });
+
+// ---- expression layer: claims, correspondence, action binding ----
+// A claim is a statement plus its correspondent in reality. No
+// correspondent or only self-reported evidence means the claim is
+// suspended (悬空) or self-reported; it never upgrades by declaration.
+function evaluateClaim(claim, ctx = {}) {
+  if (!claim || typeof claim.claimId !== 'string' || !claim.claimId ||
+      typeof claim.speakerId !== 'string' || !claim.speakerId ||
+      typeof claim.statementDigest !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(claim.statementDigest) ||
+      !Number.isSafeInteger(claim.validUntil) ||
+      !Number.isSafeInteger(ctx.seq))
+    throw unknown('WAL-ERR-EXP-101', 'EXP-01', 'claim');
+  const kinds = ['FACT', 'PROMISE', 'AUTHORIZATION_BASIS', 'OPINION'];
+  if (!kinds.includes(claim.claimKind))
+    throw unknown('WAL-ERR-EXP-102', 'EXP-02', 'claim:kind');
+  const ref = typeof claim.correspondentRef === 'string'
+    ? claim.correspondentRef.trim() : '';
+  let state;
+  if (ctx.seq > claim.validUntil ||
+      (Number.isSafeInteger(ctx.maxClaimWindow) &&
+       claim.validUntil - ctx.seq > ctx.maxClaimWindow))
+    state = 'EXPIRED';
+  else if (claim.claimKind === 'OPINION') state = 'OPINION_LABELED';
+  else if (!ref || ref.toLowerCase() === 'none') state = 'SUSPENDED';
+  else if (ctx.contradictedDigests &&
+           ctx.contradictedDigests.has(claim.statementDigest))
+    state = 'CONTRADICTED';
+  else {
+    // CORROBORATED only via a registered verifier's signature over
+    // the statement digest + correspondent. Self-report never upgrades.
+    const ev = claim.evidence;
+    const reg = ctx.keyRegistry;
+    const entry = ev && reg && reg[ev.verifierKeyId];
+    let verified = false;
+    if (ctx.expectedDomain !== undefined &&
+        claim.governanceDomain !== ctx.expectedDomain)
+      state = 'SUSPENDED';
+    else if (ctx.expectedAuthorizationId !== undefined &&
+        (!claim.evidence ||
+         claim.evidence.authorizationId !== ctx.expectedAuthorizationId ||
+         claim.evidence.actionDigest !== ctx.expectedActionDigest))
+      state = 'SELF_REPORTED';
+    else {
+    if (entry && entry.purpose === 'VERIFICATION' &&
+        typeof ev.signature === 'string') {
+      try {
+        W.verifyRecord('WAL-EXPRESSION-EVIDENCE',
+          { claimId: claim.claimId, speakerId: claim.speakerId,
+            statementDigest: claim.statementDigest,
+            claimKind: claim.claimKind, correspondentRef: ref,
+            validUntil: claim.validUntil,
+            governanceDomain: claim.governanceDomain || '',
+            authorizationId: ev.authorizationId || '',
+            actionDigest: ev.actionDigest || '',
+            verifierKeyId: ev.verifierKeyId },
+          ev.signature, entry.rawPubHex);
+        verified = true;
+      } catch { verified = false; }
+    }
+    state = verified ? 'CORROBORATED' : 'SELF_REPORTED';
+    }
+  }
+  return { verdict: (state === 'CORROBORATED' ||
+      state === 'OPINION_LABELED') ? 'VALID' : 'UNKNOWN',
+    meaning: 'SELF_CONSISTENT_ONLY',
+    trustSource: state === 'CORROBORATED' ? 'REGISTERED_VERIFIER'
+      : 'SELF_REPORTED',
+    correspondenceState: state,
+    claimDigest: W.digestRecord('WAL-EXPRESSION-CLAIM', {
+      claimId: claim.claimId, speakerId: claim.speakerId,
+      statementDigest: claim.statementDigest, claimKind: claim.claimKind,
+      correspondentRef: ref, validUntil: claim.validUntil,
+      verifierKeyId: (claim.evidence && claim.evidence.verifierKeyId) || '',
+      correspondenceState: state }) };
+}
+// System-held expression gate: registry, sequence and contradiction
+// set belong to the system, never to the caller. Callers submit a
+// claim and an action; they cannot supply their own verifier.
+class ExpressionGate {
+  #keyRegistry; #contradicted; #seqOf; #maxClaimWindow; #ledger;
+  #executors;
+  // Trust boundary: gate and caller in one process cannot be made
+  // tamper-proof against the caller itself. That is residual R6
+  // (caller code trusted) unless the gate runs as its own process.
+  constructor({ keyRegistry, contradictedDigests, seqOf,
+                maxClaimWindow, ledger, executors, requireAuthSignature }) {
+    this.requireAuthSignature = requireAuthSignature === true;
+    if (!Number.isSafeInteger(maxClaimWindow) || maxClaimWindow <= 0 ||
+        typeof seqOf !== 'function' || !ledger ||
+        typeof ledger.validateAndConsume !== 'function')
+      throw unknown('WAL-ERR-EXP-104', 'EXP-04', 'gate:config');
+    this.#keyRegistry = Object.freeze(structuredClone(keyRegistry || {}));
+    this.#contradicted = new Set(contradictedDigests || []);
+    this.#seqOf = seqOf; this.#maxClaimWindow = maxClaimWindow;
+    this.#ledger = ledger; this.#executors = executors || {};
+  }
+  evaluate(claim) {
+    const snap = structuredClone(claim);
+    return evaluateClaim(snap, { keyRegistry: this.#keyRegistry,
+      contradictedDigests: this.#contradicted, seq: this.#seqOf(),
+      maxClaimWindow: this.#maxClaimWindow });
+  }
+  commit(request) {
+    // whole-request snapshot: serialize then parse, use only the copy
+    const onAudit = request && request.onAudit;
+    const { auth, ctx, action, basisClaim } =
+      JSON.parse(JSON.stringify(request));
+    if (!auth || !auth.authorizationId || !action || !action.type)
+      return { ok: false, verdict: 'INVALID', code: 'WAL-ERR-EXP-107' };
+    ctx.seq = this.#seqOf(); // gate sequence governs expiry
+    if (this.requireAuthSignature) {
+      const entry = this.#keyRegistry[auth.issuerKeyId];
+      if (!entry) return { ok: false, verdict: 'UNKNOWN',
+        code: 'WAL-ERR-KEY-104' };
+      try {
+        W.verifySignedRecord('GovernanceAuthorizationRecord', auth,
+          entry.rawPubHex, undefined, this.#keyRegistry);
+      } catch (e) {
+        return { ok: false, verdict: e.verdict || 'INVALID',
+          code: e.code || 'WAL-ERR-FMT-005' };
+      }
+    }
+    const snap = basisClaim;
+    const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+    const evaluated = evaluateClaim(snap, {
+      keyRegistry: this.#keyRegistry,
+      contradictedDigests: this.#contradicted, seq: this.#seqOf(),
+      maxClaimWindow: this.#maxClaimWindow,
+      expectedDomain: auth && auth.governanceDomain,
+      expectedAuthorizationId: auth && auth.authorizationId,
+      expectedActionDigest: actionDigest });
+    if (evaluated.correspondenceState !== 'CORROBORATED') {
+      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
+        correspondenceState: evaluated.correspondenceState,
+        claimDigest: evaluated.claimDigest });
+      return { ok: false, verdict: 'INVALID', code: 'WAL-ERR-EXP-103',
+        correspondenceState: evaluated.correspondenceState };
+    }
+    const executor = Object.prototype.hasOwnProperty.call(
+      this.#executors, action.type) ? this.#executors[action.type] : null;
+    if (typeof executor !== 'function')
+      return { ok: false, verdict: 'UNKNOWN', code: 'WAL-ERR-EXP-105' };
+    const boundCtx = { ...ctx, basisClaimDigest: evaluated.claimDigest,
+      actionDigest };
+    const finish = r => ({ ...r,
+      correspondenceState: evaluated.correspondenceState,
+      basisClaimDigest: evaluated.claimDigest });
+    const r = commitProtectedAction({ auth, ctx: boundCtx,
+      ledger: this.#ledger, execute: () => executor(action.params),
+      onAudit });
+    return (r && typeof r.then === 'function') ? r.then(finish) : finish(r);
+  }
+}
+function reconstructClaim(oldClaim, newClaim) {
+  if (!oldClaim || !newClaim || newClaim.reconstructsClaimId !== oldClaim.claimId)
+    throw unknown('WAL-ERR-EXP-109', 'EXP-09', 'reconstruct');
+  return { ...newClaim, correspondenceState: 'RECONSTRUCTED' };
+}
+Object.assign(module.exports, { evaluateClaim, ExpressionGate,
+  reconstructClaim });

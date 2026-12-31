@@ -436,7 +436,7 @@ function validateRecord(type, record) {
     checkField(k, spec, record[k], schema.domain);
   }
   canonicalize(record); // C1-C10 on values
-  return { verdict: 'VALID', domain: schema.domain };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED', domain: schema.domain };
 }
 function unsignedPart(record) {
   const { signature, ...rest } = record; return rest;
@@ -444,6 +444,7 @@ function unsignedPart(record) {
 const RECORD_KEY_PURPOSE = {
   GenesisTrustAnchor: 'GOVERNANCE',
   GovernanceAuthorityRecord: 'GOVERNANCE',
+  GovernanceAuthorizationRecord: 'GOVERNANCE',
   GovernanceAuthorizationRecord: 'GOVERNANCE',
   GovernanceDelegationRecord: 'GOVERNANCE',
   GovernanceAuthorizationConsumption: 'GOVERNANCE',
@@ -458,6 +459,7 @@ const RECORD_KEY_PURPOSE = {
 const RECORD_KEY_FIELD = {
   GenesisTrustAnchor: 'publicKey',
   GovernanceAuthorityRecord: 'issuerKeyId',
+  GovernanceAuthorizationRecord: 'issuerKeyId',
   GovernanceDelegationRecord: 'issuerKeyId',
   GovernanceAuthorizationConsumption: 'issuerKeyId',
   GovernanceStateHead: 'issuerKeyId',
@@ -497,7 +499,7 @@ function verifySignedRecord(type, record, rawPubHex, expectedKeyId,
   if (keyIdFromRaw(Buffer.from(rawPubHex, 'hex')) !== keyId)
     throw invalid('WAL-ERR-FMT-005', 'FMT-05', 'keyId');
   verifyRecord(domain, unsignedPart(record), record.signature, rawPubHex);
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 
 // ---------- Core verdict rules ----------
@@ -542,7 +544,7 @@ function validateDelegation(parent, child) {
   if (child.validFrom < parent.validFrom ||
       child.validUntil > parent.validUntil)
     throw invalid('WAL-ERR-DEL-104', 'DEL-03', 'delegation');
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function checkDelegationGraph(edges) {
   // edges: [[from,to],...]; cycle -> INVALID (DEL-06)
@@ -561,7 +563,7 @@ function checkDelegationGraph(edges) {
     state.set(n, 2);
   };
   for (const n of adj.keys()) visit(n);
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function validateCurrentAuthorization(auth, ctx) {
   // ctx: {subjectId, scope, purpose, domain, epoch, seq,
@@ -596,7 +598,7 @@ function validateCurrentAuthorization(auth, ctx) {
     throw invalid('WAL-ERR-GOV-116', 'GOV-16', 'authorization');
   if (ctx.dependenciesValid !== true)
     throw unknown('WAL-ERR-GOV-115', 'GOV-15', 'authorization');
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function validateWitnessAdvance(prev, next, ctx) {
   // ctx: {domain, purpose, epoch, keyStatus, observationComplete}
@@ -623,7 +625,7 @@ function validateWitnessAdvance(prev, next, ctx) {
     if (next.previousStateDigest !== prev.aggregateStateDigest)
       throw invalid('WAL-ERR-FMT-004', 'FMT-04', 'witness');
   }
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 class ChallengeStore {
   constructor() { this.consumed = new Set(); this.known = true; }
@@ -644,7 +646,7 @@ class ChallengeStore {
         ctx.anchorCurrent !== true)
       throw unknown('WAL-ERR-FRS-108', 'FRS-08', 'freshness');
     this.consumed.add(challenge.challengeId);
-    return { verdict: 'VALID' };
+    return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
   }
 }
 function validateSpecChange(change, ctx) {
@@ -665,7 +667,7 @@ function validateSpecChange(change, ctx) {
     throw unknown('WAL-ERR-SPC-108', 'SPC-08', 'spec');
   if (ctx.authorized !== true)
     throw invalid('WAL-ERR-SPC-102', 'SPC-02', 'spec');
-  return { verdict: 'VALID' };
+  return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function verifierConflict(results) {
   const set = new Set(results);
