@@ -32,7 +32,17 @@ const gate = new X.ExpressionGate({
   contradictedDigests: new Set(config.contradictedDigests || []),
   seqOf, maxClaimWindow: config.maxClaimWindow,
   ledger: new X.ConsumptionLedger(config.ledgerFile),
-  executors: { RECORD: params => ({ recorded: params }) },
+  executors: {
+    RECORD: params => ({ recorded: params }),
+    SEND_MESSAGE: (params, token) => {
+      if (!config.outboxFile) throw new Error('no outbox');
+      fs.appendFileSync(config.outboxFile, JSON.stringify({
+        to: params.to, bodyDigest: params.bodyDigest,
+        epoch: token.epoch,
+        authorizationId: token.authorizationId }) + '\n');
+      return { sent: true, to: params.to };
+    },
+  },
   requireAuthSignature: true,
 });
 const rl = readline.createInterface({ input: process.stdin });
@@ -52,3 +62,32 @@ rl.on('line', async line => {
   }
   process.stdout.write(JSON.stringify(out) + '\n');
 });
+
+if (config.socketPath) {
+  const net = require('node:net');
+  try { fs.unlinkSync(config.socketPath); } catch {}
+  net.createServer(sock => {
+    let buf = '';
+    sock.on('data', async d => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        let out;
+        try {
+          const req = JSON.parse(line);
+          out = req.op === 'commit'
+            ? await gate.commit({ ...req.request, onAudit: audit })
+            : { ok: false, verdict: 'UNKNOWN',
+                code: 'WAL-ERR-EXP-106' };
+        } catch (e) {
+          out = { ok: false, verdict: 'UNKNOWN',
+            code: 'WAL-ERR-GEN-001' };
+        }
+        sock.write(JSON.stringify(out) + '\n');
+      }
+    });
+  }).listen(config.socketPath, () => {
+    try { fs.chmodSync(config.socketPath, 0o600); } catch {}
+  });
+}

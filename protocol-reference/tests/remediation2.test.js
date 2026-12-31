@@ -445,3 +445,14 @@ test('EPOCH revocation blocks token', async () => {
   assert.strictEqual(view.current.s, 'b');
   assert.strictEqual(view.history.length, 2);
 });
+test('ANCHOR chain detects rewrite', () => {
+  const A = require('../src/anchor.js');
+  const dir = tmp(); const f = path.join(dir, 'anchor.log');
+  A.anchorAppend(f, 'a'.repeat(64));
+  A.anchorAppend(f, 'b'.repeat(64));
+  assert.strictEqual(A.anchorVerify(f).ok, true);
+  const lines = fs.readFileSync(f, 'utf8').trim().split('\n');
+  const e = JSON.parse(lines[0]); e.recordDigest = 'c'.repeat(64);
+  fs.writeFileSync(f, JSON.stringify(e) + '\n' + lines[1] + '\n');
+  assert.strictEqual(A.anchorVerify(f).ok, false);
+});
