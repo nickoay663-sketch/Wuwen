@@ -60,7 +60,8 @@ rl.on('line', async line => {
     else out = { ok: false, verdict: 'UNKNOWN', code: 'WAL-ERR-EXP-106' };
   } catch (e) {
     out = { ok: false, verdict: (e && e.verdict) || 'UNKNOWN',
-            code: (e && e.code) || 'WAL-ERR-GEN-001' };
+            code: (e && e.code) || 'WAL-ERR-GEN-001',
+            stage: (e && e.stage) || 'gate:fallback' };
   }
   process.stdout.write(JSON.stringify(out) + '\n');
 });
