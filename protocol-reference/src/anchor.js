@@ -48,3 +48,13 @@ function anchorVerify(file) {
   return { ok: true, head: prev };
 }
 module.exports = { anchorAppend, anchorVerify };
+
+function anchorVerifyExternal(file, externalHead) {
+  const r = anchorVerify(file);
+  if (!r.ok) return r;
+  if (externalHead && r.head !== externalHead)
+    return { ok: false, verdict: 'CONFLICT',
+      code: 'WAL-ERR-ANC-004' };
+  return r;
+}
+module.exports.anchorVerifyExternal = anchorVerifyExternal;
