@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const readline = require('node:readline');
 const X = require('./extensions.js');
+const Anchor = require('./anchor.js');
 const config = JSON.parse(process.env.WAL_GATE_CONFIG || '{}');
 if (!config.ledgerFile || !config.seqFile ||
     !Number.isSafeInteger(config.maxClaimWindow)) {
@@ -26,6 +27,8 @@ const auditFile = config.auditFile;
 function audit(ev) {
   if (auditFile) fs.appendFileSync(auditFile,
     JSON.stringify({ ...ev, atSeq: lastSeq }) + '\n');
+  if (config.anchorFile && ev.claimDigest)
+    Anchor.anchorAppend(config.anchorFile, ev.claimDigest);
 }
 const gate = new X.ExpressionGate({
   keyRegistry: config.keyRegistry || {},
