@@ -461,3 +461,13 @@ test('BATCH governor assumption has no batch entry', () => {
   assert.strictEqual(typeof X.ExpressionGate.prototype.commitBatch,
     'undefined');
 });
+test('OUTBOX fake success never confirmed', () => {
+  const O = require('../src/outbox.js');
+  const dir = tmp(); const f = path.join(dir, 'outbox.log');
+  fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u1' }) + '\n');
+  assert.strictEqual(O.consumeOutbox(f, () => ({}))[0].state, 'FAILED');
+  assert.strictEqual(O.consumeOutbox(f,
+    () => { throw new Error('5xx'); })[0].state, 'FAILED');
+  assert.strictEqual(O.consumeOutbox(f,
+    () => ({ sent: true }))[0].state, 'SENT');
+});
