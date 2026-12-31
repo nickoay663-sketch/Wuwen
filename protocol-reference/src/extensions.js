@@ -664,7 +664,7 @@ class WitnessDomain {
       if (this.#frozen)
         throw frozen('WAL-ERR-CON-105', 'CON-05', 'witness');
       try {
-        if (this.ctx.allowUnverifiedAdvance !== true) {
+        {
           const reg = this.ctx.keyRegistry;
           const entry = reg && reg[next.witnessKeyId];
           if (!entry)
@@ -714,7 +714,12 @@ class WitnessDomain {
       } catch (e) {
         if (e.verdict === 'CONFLICT') {
           this.#frozen = true;
-          try { this.persistLocked(); } catch { /* frozen in memory */ }
+          try { this.persistLocked(); } catch (pe) {
+            this.audit({ type: 'UNKNOWN', seq: next.monotonicSeq,
+              code: 'WAL-ERR-CON-106' });
+            throw unknown('WAL-ERR-CON-106', 'CON-06',
+              'witness:freeze-persist-failed');
+          }
           this.audit({ type: 'FORK_DETECTED', seq: next.monotonicSeq });
         } else {
           this.audit({ type: e.verdict === 'UNKNOWN'
