@@ -861,6 +861,7 @@ class ExpressionGate {
     this.#seqOf = seqOf; this.#maxClaimWindow = maxClaimWindow;
     this.#ledger = ledger; this.#executors = executors || {};
   }
+  revokeEpoch() { this.epoch += 1; return this.epoch; }
   evaluate(claim) {
     const snap = structuredClone(claim);
     return evaluateClaim(snap, { keyRegistry: this.#keyRegistry,
@@ -891,7 +892,7 @@ class ExpressionGate {
     const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
     const evaluated = evaluateClaim(snap, {
       keyRegistry: this.#keyRegistry,
-      contradictedDigests: this.#contradicted, seq: this.#seqOf(),
+      contradictedDigests: this.#contradicted, seq: ctx.seq,
       maxClaimWindow: this.#maxClaimWindow,
       expectedDomain: auth && auth.governanceDomain,
       expectedAuthorizationId: auth && auth.authorizationId,

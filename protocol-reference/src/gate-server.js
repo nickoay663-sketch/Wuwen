@@ -52,8 +52,7 @@ rl.on('line', async line => {
     const req = JSON.parse(line);
     if (req.op === 'commit') {
       out = await gate.commit({ ...req.request, onAudit: audit });
-      audit({ type: out.ok ? 'COMMIT_ACCEPTED' : 'COMMIT_REJECTED',
-        code: out.code || null });
+      if (out.ok) audit({ type: 'COMMIT_ACCEPTED', code: null });
     }
     else out = { ok: false, verdict: 'UNKNOWN', code: 'WAL-ERR-EXP-106' };
   } catch (e) {

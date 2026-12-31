@@ -4,6 +4,18 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 function anchorAppend(file, recordDigest) {
+  const lock = file + '.lock';
+  let fd;
+  for (let i = 0; i < 100; i++) {
+    try { fd = fs.openSync(lock, 'wx'); break; }
+    catch { const end = Date.now() + 10; while (Date.now() < end); }
+  }
+  if (fd === undefined) throw Object.assign(new Error('anchor lock'),
+    { verdict: 'UNKNOWN', code: 'WAL-ERR-ANC-003' });
+  try { return anchorAppendLocked(file, recordDigest); }
+  finally { fs.closeSync(fd); try { fs.unlinkSync(lock); } catch {} }
+}
+function anchorAppendLocked(file, recordDigest) {
   let prev = '0'.repeat(64);
   if (fs.existsSync(file)) {
     const lines = fs.readFileSync(file, 'utf8').trim().split('\n')
