@@ -860,6 +860,7 @@ class ExpressionGate {
     this.signReceipt = typeof signReceipt === 'function'
       ? signReceipt : null;
     this.epoch = 1;
+    this.receiptCache = new Map();
     if (!Number.isSafeInteger(maxClaimWindow) || maxClaimWindow <= 0 ||
         typeof seqOf !== 'function' || !ledger ||
         typeof ledger.validateAndConsume !== 'function')
@@ -901,6 +902,9 @@ class ExpressionGate {
     }
     const snap = basisClaim;
     const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+    const idemKey = auth.authorizationId + ':' + actionDigest;
+    if (this.receiptCache.has(idemKey))
+      return { ...this.receiptCache.get(idemKey), idempotentReplay: true };
     const evaluated = evaluateClaim(snap, {
       keyRegistry: this.#keyRegistry,
       contradictedDigests: this.#contradicted, seq: ctx.seq,
@@ -955,7 +959,12 @@ class ExpressionGate {
         return executor(action.params, token);
       },
       onAudit });
-    return (r && typeof r.then === 'function') ? r.then(finish) : finish(r);
+    const done = out => {
+      if (out && out.ok) this.receiptCache.set(idemKey, out);
+      return out;
+    };
+    return (r && typeof r.then === 'function')
+      ? r.then(finish).then(done) : done(finish(r));
   }
 }
 function reconstructClaim(oldClaim, newClaim) {
