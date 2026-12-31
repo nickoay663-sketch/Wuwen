@@ -266,3 +266,20 @@ if __name__ == "__main__":
         "signatureValid": verify_signed(
             data["domain"], rec, rec["signature"], data["pubkey"]),
     }, sort_keys=True))
+
+def evaluate_claim(claim, seq, contradicted=()):
+    """Expression layer parity (minimal): correspondence state only."""
+    if claim.get('claimKind') == 'OPINION':
+        state = 'OPINION_LABELED'
+    elif claim.get('validUntil', 0) < seq:
+        state = 'EXPIRED'
+    elif claim.get('statementDigest') in contradicted:
+        state = 'CONTRADICTED'
+    elif not claim.get('correspondentRef'):
+        state = 'SUSPENDED'
+    else:
+        state = 'SELF_REPORTED'
+    return {'verdict': 'VALID' if state in
+            ('CORROBORATED', 'OPINION_LABELED') else 'UNKNOWN',
+            'correspondenceState': state,
+            'meaning': 'SELF_CONSISTENT_ONLY'}

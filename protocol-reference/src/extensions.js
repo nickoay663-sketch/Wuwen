@@ -881,6 +881,9 @@ class ExpressionGate {
     if (!auth || !auth.authorizationId || !action || !action.type)
       return { ok: false, verdict: 'INVALID', code: 'WAL-ERR-EXP-107' };
     ctx.seq = this.#seqOf(); // gate sequence governs expiry
+    if (this.requireAuthSignature && !auth.rootAnchorRef)
+      return { ok: false, verdict: 'UNKNOWN',
+        code: 'WAL-ERR-GOV-101' };
     if (this.requireAuthSignature) {
       const entry = this.#keyRegistry[auth.issuerKeyId];
       if (!entry) return { ok: false, verdict: 'UNKNOWN',
