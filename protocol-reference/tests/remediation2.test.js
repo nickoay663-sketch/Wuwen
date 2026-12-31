@@ -422,7 +422,7 @@ test('SERVER external JSON attack rejected', async () => {
     maxClaimWindow: 1000, ledgerFile: path.join(dir, 'ledger.log'),
     seqFile: path.join(dir, 'seq.json'),
     auditFile: path.join(dir, 'audit.log'), keyRegistry: {} }) };
-  const proc = spawn('node', ['src/gate-server.js'], { env });
+  const proc = spawn('node', [path.join(__dirname, '..', 'src', 'gate-server.js')], { env });
   const req = { op: 'commit', request: {
     auth: { authorizationId: 'au-1', governanceDomain: 'd-1' },
     ctx: {}, action: { type: 'toString', params: {} },
