@@ -39,11 +39,14 @@ const gate = new X.ExpressionGate({
     RECORD: params => ({ recorded: params }),
     SEND_MESSAGE: (params, token) => {
       if (!config.outboxFile) throw new Error('no outbox');
+      const upstreamId = 'out-' + token.authorizationId + '-' +
+        token.epoch;
       fs.appendFileSync(config.outboxFile, JSON.stringify({
         to: params.to, bodyDigest: params.bodyDigest,
-        epoch: token.epoch,
+        epoch: token.epoch, upstreamId,
         authorizationId: token.authorizationId }) + '\n');
-      return { sent: true, to: params.to };
+      return { sent: false, queued: true, to: params.to,
+        upstreamId };
     },
   },
   requireAuthSignature: true,
