@@ -409,7 +409,7 @@ function runtimeMeasurement(ctx) {
   if (ctx.measuredDigest === undefined || ctx.proofFresh !== true)
     throw unknown('WAL-ERR-RUN-103', 'RUN-03', 'runtime');
   if (ctx.measuredDigest !== ctx.approvedDigest)
-    throw frozen(ctx.authorized ? 'WAL-ERR-RUN-102' : 'WAL-ERR-RUN-102',
+    throw frozen('WAL-ERR-RUN-102',
       'RUN-02', 'runtime');
   return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
