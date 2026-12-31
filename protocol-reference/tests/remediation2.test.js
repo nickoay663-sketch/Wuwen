@@ -456,3 +456,8 @@ test('ANCHOR chain detects rewrite', () => {
   fs.writeFileSync(f, JSON.stringify(e) + '\n' + lines[1] + '\n');
   assert.strictEqual(A.anchorVerify(f).ok, false);
 });
+test('BATCH governor assumption has no batch entry', () => {
+  const X = require('../src/extensions.js');
+  assert.strictEqual(typeof X.ExpressionGate.prototype.commitBatch,
+    'undefined');
+});

@@ -853,9 +853,12 @@ class ExpressionGate {
   // (caller code trusted) unless the gate runs as its own process.
   constructor({ keyRegistry, contradictedDigests, seqOf,
                 maxClaimWindow, ledger, executors, requireAuthSignature,
-                governorKeyId }) {
+                governorKeyId, revocationKeyId, signReceipt }) {
     this.requireAuthSignature = requireAuthSignature === true;
     this.governorKeyId = governorKeyId || null;
+    this.revocationKeyId = revocationKeyId || null;
+    this.signReceipt = typeof signReceipt === 'function'
+      ? signReceipt : null;
     this.epoch = 1;
     if (!Number.isSafeInteger(maxClaimWindow) || maxClaimWindow <= 0 ||
         typeof seqOf !== 'function' || !ledger ||
@@ -923,8 +926,13 @@ class ExpressionGate {
       safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
         correspondenceState: evaluated.correspondenceState,
         claimDigest: evaluated.claimDigest });
-      return { ok: false, verdict: 'INVALID', code: 'WAL-ERR-EXP-103',
-        correspondenceState: evaluated.correspondenceState };
+      const receipt = { ok: false, verdict: 'INVALID',
+        code: 'WAL-ERR-EXP-103',
+        correspondenceState: evaluated.correspondenceState,
+        claimDigest: evaluated.claimDigest };
+      if (this.signReceipt)
+        receipt.receiptSignature = this.signReceipt(receipt);
+      return receipt;
     }
     const executor = Object.prototype.hasOwnProperty.call(
       this.#executors, action.type) ? this.#executors[action.type] : null;
