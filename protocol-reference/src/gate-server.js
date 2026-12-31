@@ -47,6 +47,15 @@ const gate = new X.ExpressionGate({
     },
   },
   requireAuthSignature: true,
+  governorKeyId: config.governorKeyId,
+  revocationKeyId: config.revocationKeyId,
+  signReceipt: config.gatePrivateKeyFile ? (receipt => {
+    const crypto = require('node:crypto');
+    const key = crypto.createPrivateKey(
+      fs.readFileSync(config.gatePrivateKeyFile, 'utf8'));
+    return crypto.sign(null,
+      Buffer.from(JSON.stringify(receipt)), key).toString('hex');
+  }) : null,
 });
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async line => {
