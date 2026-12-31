@@ -880,7 +880,8 @@ class ExpressionGate {
   commit(request) {
     // whole-request snapshot: serialize then parse, use only the copy
     const onAudit = request && request.onAudit;
-    const { auth, ctx, action, basisClaim, governorAssumption } =
+    const { auth, ctx, action, basisClaim, governorAssumption,
+      idempotencyKey } =
       JSON.parse(JSON.stringify(request));
     if (!auth || !auth.authorizationId || !action || !action.type)
       return { ok: false, verdict: 'INVALID', code: 'WAL-ERR-EXP-107' };
@@ -902,8 +903,10 @@ class ExpressionGate {
     }
     const snap = basisClaim;
     const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
-    const idemKey = auth.authorizationId + ':' + actionDigest;
-    if (this.receiptCache.has(idemKey))
+    const idemKey = idempotencyKey
+      ? auth.authorizationId + ':' + actionDigest + ':' + idempotencyKey
+      : null;
+    if (idemKey && this.receiptCache.has(idemKey))
       return { ...this.receiptCache.get(idemKey), idempotentReplay: true };
     const evaluated = evaluateClaim(snap, {
       keyRegistry: this.#keyRegistry,
@@ -960,7 +963,7 @@ class ExpressionGate {
       },
       onAudit });
     const done = out => {
-      if (out && out.ok) this.receiptCache.set(idemKey, out);
+      if (idemKey && out && out.ok) this.receiptCache.set(idemKey, out);
       return out;
     };
     return (r && typeof r.then === 'function')
