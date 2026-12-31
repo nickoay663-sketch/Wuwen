@@ -77,6 +77,20 @@ rl.on('line', async line => {
 
 if (config.socketPath) {
   const net = require('node:net');
+  const path = require('node:path');
+  const dir = path.dirname(config.socketPath);
+  const st = fs.statSync(dir);
+  if ((st.mode & 0o077) !== 0) {
+    process.stderr.write('socket dir must be 0700\n');
+    process.exit(2);
+  }
+  if (config.gatePrivateKeyFile) {
+    const kst = fs.statSync(config.gatePrivateKeyFile);
+    if ((kst.mode & 0o077) !== 0) {
+      process.stderr.write('gate private key must be 0600\n');
+      process.exit(2);
+    }
+  }
   try { fs.unlinkSync(config.socketPath); } catch {}
   net.createServer(sock => {
     let buf = '';
