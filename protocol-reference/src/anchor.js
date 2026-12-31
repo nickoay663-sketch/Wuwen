@@ -22,9 +22,12 @@ function anchorAppendLocked(file, recordDigest) {
       .filter(Boolean);
     if (lines.length) prev = JSON.parse(lines[lines.length - 1]).digest;
   }
+  const seq = fs.existsSync(file)
+    ? fs.readFileSync(file, 'utf8').trim().split('\n')
+        .filter(Boolean).length + 1 : 1;
   const digest = crypto.createHash('sha256')
-    .update(prev + recordDigest).digest('hex');
-  fs.appendFileSync(file, JSON.stringify({ prev, recordDigest,
+    .update(prev + recordDigest + seq).digest('hex');
+  fs.appendFileSync(file, JSON.stringify({ seq, prev, recordDigest,
     digest }) + '\n');
   return digest;
 }
@@ -36,7 +39,7 @@ function anchorVerify(file) {
       .split('\n').filter(Boolean)) {
     const e = JSON.parse(line);
     const expect = crypto.createHash('sha256')
-      .update(e.prev + e.recordDigest).digest('hex');
+      .update(e.prev + e.recordDigest + (e.seq || '')).digest('hex');
     if (e.prev !== prev || e.digest !== expect)
       return { ok: false, verdict: 'INVALID',
         code: 'WAL-ERR-ANC-002' };
