@@ -925,7 +925,10 @@ class ExpressionGate {
       idempotencyKey } =
       JSON.parse(JSON.stringify(request));
     if (auth && typeof auth.authorizationId === 'string')
-      note.authorizationId = auth.authorizationId.slice(0, 128);
+      note.authorizationId = auth.authorizationId.length <= 128
+        ? auth.authorizationId
+        : 'sha256:' + require('node:crypto').createHash('sha256')
+            .update(auth.authorizationId).digest('hex');
     try { note.actionDigest =
       W.digestRecord('WAL-ACTION-DESCRIPTOR', action); } catch {}
     if (!auth || !auth.authorizationId || !action || !action.type ||
