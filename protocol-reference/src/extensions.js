@@ -923,7 +923,18 @@ class ExpressionGate {
       }
     }
     const snap = basisClaim;
-    const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+    let actionDigest;
+    try { actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action); }
+    catch (e) {
+      const code = e.code || 'WAL-ERR-FMT-001';
+      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
+        actionDigest: null, authorizationId: auth.authorizationId });
+      const receipt = { ok: false, verdict: 'INVALID', code,
+        actionDigest: null, authorizationId: auth.authorizationId };
+      if (this.signReceipt)
+        receipt.receiptSignature = this.signReceipt(receipt);
+      return receipt;
+    }
     const authReject = code => {
       safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
         actionDigest, authorizationId: auth.authorizationId });
