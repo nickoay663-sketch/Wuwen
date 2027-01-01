@@ -7,7 +7,8 @@ function consumeOutbox(file, sendFn, key) {
   const lock = file + '.lock';
   let fdLock;
   try { fdLock = fs.openSync(lock, 'wx'); }
-  catch { return [{ upstreamId: null, state: 'FAILED' }]; }
+  catch { return [{ upstreamId: null, state: 'UNKNOWN',
+    code: 'WAL-ERR-OUT-002' }]; }
   try { return consumeLocked(file, sendFn, key); }
   finally { fs.closeSync(fdLock); fs.unlinkSync(lock); }
 }
