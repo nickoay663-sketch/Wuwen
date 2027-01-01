@@ -1052,4 +1052,4 @@ function claimView(records) {
     history: sorted };
 }
 Object.assign(module.exports, { evaluateClaim, ExpressionGate, claimView,
-  reconstructClaim });
+  reconstructClaim, commitProtectedAction });
