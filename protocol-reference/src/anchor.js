@@ -27,8 +27,10 @@ function anchorAppendLocked(file, recordDigest) {
         .filter(Boolean).length + 1 : 1;
   const digest = crypto.createHash('sha256')
     .update(prev + recordDigest + seq).digest('hex');
-  fs.appendFileSync(file, JSON.stringify({ seq, prev, recordDigest,
+  const fd2 = fs.openSync(file, 'a');
+  fs.writeSync(fd2, JSON.stringify({ seq, prev, recordDigest,
     digest }) + '\n');
+  fs.fsyncSync(fd2); fs.closeSync(fd2);
   return digest;
 }
 function anchorVerify(file) {
