@@ -52,7 +52,7 @@ function anchorVerify(file) {
         code: 'WAL-ERR-ANC-005' };
     expectSeq++;
     const expect = crypto.createHash('sha256')
-      .update(e.prev + e.recordDigest + (e.seq || '')).digest('hex');
+      .update(e.prev + e.recordDigest + e.seq).digest('hex');
     if (e.prev !== prev || e.digest !== expect)
       return { ok: false, verdict: 'INVALID',
         code: 'WAL-ERR-ANC-002' };
