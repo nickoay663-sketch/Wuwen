@@ -886,24 +886,37 @@ class ExpressionGate {
     if (!auth || !auth.authorizationId || !action || !action.type)
       return { ok: false, verdict: 'INVALID', code: 'WAL-ERR-EXP-107' };
     ctx.seq = this.#seqOf(); // gate sequence governs expiry
-    if (this.requireAuthSignature && !auth.rootAnchorRef)
+    if (this.requireAuthSignature && !auth.rootAnchorRef) {
+      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
+        code: 'WAL-ERR-GOV-101', authVerified: false });
       return { ok: false, verdict: 'UNKNOWN',
-        code: 'WAL-ERR-GOV-101' };
+        code: 'WAL-ERR-GOV-101', authVerified: false };
+    }
     if (this.requireAuthSignature) {
       const entry = this.#keyRegistry[auth.issuerKeyId];
-      if (!entry) return { ok: false, verdict: 'UNKNOWN',
-        code: 'WAL-ERR-KEY-104' };
+      if (!entry) {
+        safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
+          code: 'WAL-ERR-KEY-104', authVerified: false });
+        return { ok: false, verdict: 'UNKNOWN',
+          code: 'WAL-ERR-KEY-104', authVerified: false };
+      }
       try {
         W.verifySignedRecord('GovernanceAuthorizationRecord', auth,
           entry.rawPubHex, undefined, this.#keyRegistry);
       } catch (e) {
         const code = e.code || 'WAL-ERR-FMT-005';
-        const ad = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+        let ad = null;
+        try { ad = W.digestRecord('WAL-ACTION-DESCRIPTOR', action); }
+        catch {}
+        const claimed = typeof auth.authorizationId === 'string'
+          ? auth.authorizationId.slice(0, 128) : null;
         safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
-          actionDigest: ad, authorizationId: auth.authorizationId });
+          actionDigest: ad, claimedAuthorizationId: claimed,
+          authVerified: false });
         const receipt = { ok: false,
           verdict: e.verdict || 'INVALID', code,
-          actionDigest: ad, authorizationId: auth.authorizationId };
+          actionDigest: ad, claimedAuthorizationId: claimed,
+          authVerified: false };
         if (this.signReceipt)
           receipt.receiptSignature = this.signReceipt(receipt);
         return receipt;
