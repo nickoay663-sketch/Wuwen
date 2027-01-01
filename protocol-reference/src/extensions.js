@@ -903,17 +903,23 @@ class ExpressionGate {
     }
     const snap = basisClaim;
     const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+    const authReject = code => {
+      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
+        actionDigest, authorizationId: auth.authorizationId });
+      const receipt = { ok: false, verdict: 'INVALID', code,
+        actionDigest, authorizationId: auth.authorizationId };
+      if (this.signReceipt)
+        receipt.receiptSignature = this.signReceipt(receipt);
+      return receipt;
+    };
     if (this.requireAuthSignature &&
         !(Array.isArray(auth.authorityScope) &&
           auth.authorityScope.includes(action.type)))
-      return { ok: false, verdict: 'INVALID',
-        code: 'WAL-ERR-GOV-119', stage: 'auth:action-scope' };
+      return authReject('WAL-ERR-GOV-119');
     if (this.requireAuthSignature && !auth.actionDigest)
-      return { ok: false, verdict: 'INVALID',
-        code: 'WAL-ERR-GOV-121', stage: 'auth:action-digest-required' };
+      return authReject('WAL-ERR-GOV-121');
     if (auth.actionDigest && auth.actionDigest !== actionDigest)
-      return { ok: false, verdict: 'INVALID',
-        code: 'WAL-ERR-GOV-120', stage: 'auth:action-digest' };
+      return authReject('WAL-ERR-GOV-120');
     const idemKey = idempotencyKey
       ? auth.authorizationId + ':' + actionDigest + ':' + idempotencyKey
       : null;
