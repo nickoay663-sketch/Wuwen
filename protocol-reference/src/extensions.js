@@ -955,7 +955,8 @@ class ExpressionGate {
     const finish = r => ({ ...r,
       correspondenceState: assumed ? 'GOVERNOR_ASSUMED'
         : evaluated.correspondenceState,
-      basisClaimDigest: evaluated.claimDigest });
+      basisClaimDigest: evaluated.claimDigest,
+      actionDigest, authorizationId: auth.authorizationId });
     const token = { actionDigest, epoch: this.epoch,
       authorizationId: auth.authorizationId };
     const r = commitProtectedAction({ auth, ctx: boundCtx,

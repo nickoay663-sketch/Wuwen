@@ -267,13 +267,12 @@ if __name__ == "__main__":
             data["domain"], rec, rec["signature"], data["pubkey"]),
     }, sort_keys=True))
 
-def evaluate_claim(claim, seq, contradicted=(), max_window=None):
+def evaluate_claim(claim, seq, contradicted=(), *, max_window):
     """JS order: EXPIRED, OPINION, SUSPENDED, CONTRADICTED."""
     ref = claim.get('correspondentRef')
     ref = ref.strip() if isinstance(ref, str) else ''
     if seq > claim.get('validUntil', 0) or (
-            max_window is not None
-            and claim.get('validUntil', 0) - seq > max_window):
+            claim.get('validUntil', 0) - seq > max_window):
         state = 'EXPIRED'
     elif claim.get('claimKind') == 'OPINION':
         state = 'OPINION_LABELED'
@@ -288,10 +287,10 @@ def evaluate_claim(claim, seq, contradicted=(), max_window=None):
             'correspondenceState': state,
             'meaning': 'SELF_CONSISTENT_ONLY'}
 
-def evaluate_claim_evidence(claim, seq, registry, contradicted=(), max_window=None):
+def evaluate_claim_evidence(claim, seq, registry, contradicted=(), *, max_window):
     """Evidence-verified evaluation: CORROBORATED only when a
     registered verifier signature binds the claim fields."""
-    base = evaluate_claim(claim, seq, contradicted, max_window)
+    base = evaluate_claim(claim, seq, contradicted, max_window=max_window)
     if base['correspondenceState'] in ('OPINION_LABELED', 'EXPIRED',
                                        'CONTRADICTED', 'SUSPENDED'):
         return base
