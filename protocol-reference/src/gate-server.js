@@ -67,18 +67,21 @@ const gate = new X.ExpressionGate({
 });
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async line => {
-  let out;
+  let out, entered = false;
   try {
     const req = JSON.parse(line);
     if (req.op === 'commit') {
+      entered = true;
       out = await gate.commit({ ...req.request, onAudit: audit });
-      if (out.ok) audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null });
+      if (out.ok) { try { audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null }); } catch { out = { ...out, auditAfterCommitFailed: true }; } }
     }
-    else out = { ok: false, verdict: 'UNKNOWN', code: 'WAL-ERR-EXP-106' };
+    else out = gate.rejectUnprocessed('WAL-ERR-EXP-106', audit);
   } catch (e) {
-    out = { ok: false, verdict: (e && e.verdict) || 'UNKNOWN',
-            code: (e && e.code) || 'WAL-ERR-GEN-001',
-            stage: (e && e.stage) || 'gate:fallback' };
+    // after commit() was entered it has already audited its own outcome;
+    // a throw here may follow an executed action, so do not call it rejected
+    out = entered ? { ok: false, verdict: 'UNKNOWN',
+        code: (e && e.code) || 'WAL-ERR-GEN-001', stage: 'gate:fallback' }
+      : gate.rejectUnprocessed('WAL-ERR-GEN-001', audit);
   }
   process.stdout.write(JSON.stringify(out) + '\n');
 });
@@ -115,17 +118,18 @@ if (config.socketPath) {
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        let out;
+        let out, entered = false;
         try {
           const req = JSON.parse(line);
           if (req.op === 'commit') {
+            entered = true;
             out = await gate.commit({ ...req.request, onAudit: audit });
-            if (out.ok) audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null });
-          } else out = { ok: false, verdict: 'UNKNOWN',
-              code: 'WAL-ERR-EXP-106' };
+            if (out.ok) { try { audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null }); } catch { out = { ...out, auditAfterCommitFailed: true }; } }
+          } else out = gate.rejectUnprocessed('WAL-ERR-EXP-106', audit);
         } catch (e) {
-          out = { ok: false, verdict: 'UNKNOWN',
-            code: 'WAL-ERR-GEN-001' };
+          out = entered ? { ok: false, verdict: 'UNKNOWN',
+              code: 'WAL-ERR-GEN-001' }
+            : gate.rejectUnprocessed('WAL-ERR-GEN-001', audit);
         }
         sock.write(JSON.stringify(out) + '\n');
       }

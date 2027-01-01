@@ -877,80 +877,73 @@ class ExpressionGate {
       contradictedDigests: this.#contradicted, seq: this.#seqOf(),
       maxClaimWindow: this.#maxClaimWindow });
   }
+  // Single exit: every non-ok outcome of #commit, returned or thrown,
+  // is audited and signed here and nowhere else.
   commit(request) {
+    let onAudit;
+    const note = { authorizationId: null, authVerified: false,
+      actionDigest: null, executionStarted: false };
+    const settle = out => out && out.ok === true ? out
+      : this.#reject(out, note, onAudit);
+    try {
+      onAudit = request && request.onAudit;
+      const r = this.#commit(request, note);
+      return r && typeof r.then === 'function'
+        ? r.then(settle, e => this.#reject(e, note, onAudit))
+        : settle(r);
+    } catch (e) { return this.#reject(e, note, onAudit); }
+  }
+  // Also used by gate-server for input that never reaches commit().
+  rejectUnprocessed(code, onAudit) {
+    return this.#reject({ verdict: 'UNKNOWN', code },
+      { authorizationId: null, authVerified: false, actionDigest: null,
+        executionStarted: false }, onAudit);
+  }
+  #reject(e, note, onAudit) {
+    const pick = k => e && typeof e[k] === 'string' ? e[k] : undefined;
+    const fields = { code: pick('code') || 'WAL-ERR-GEN-001',
+      actionDigest: note.actionDigest, authVerified: note.authVerified };
+    fields[note.authVerified ? 'authorizationId'
+      : 'claimedAuthorizationId'] = note.authorizationId;
+    for (const k of ['stage', 'correspondenceState', 'claimDigest'])
+      if (pick(k)) fields[k] = pick(k);
+    // the action may already have had effects: never call that a rejection
+    if (note.executionStarted) fields.executionStarted = true;
+    safeAuditHook(onAudit, { type: note.executionStarted
+      ? 'COMMIT_FAILED' : 'COMMIT_REJECTED', ...fields });
+    const receipt = { ok: false,
+      verdict: pick('verdict') || 'UNKNOWN', ...fields };
+    if (this.signReceipt) {
+      try { receipt.receiptSignature = this.signReceipt(receipt); }
+      catch { receipt.receiptUnsigned = true; }
+    }
+    return receipt;
+  }
+  #commit(request, note) {
     // whole-request snapshot: serialize then parse, use only the copy
-    const onAudit = request && request.onAudit;
     const { auth, ctx, action, basisClaim, governorAssumption,
       idempotencyKey } =
       JSON.parse(JSON.stringify(request));
-    if (!auth || !auth.authorizationId || !action || !action.type || !ctx) {
-      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
-        code: 'WAL-ERR-EXP-107', authVerified: false });
-      const receipt = { ok: false, verdict: 'INVALID',
-        code: 'WAL-ERR-EXP-107', authVerified: false };
-      if (this.signReceipt)
-        receipt.receiptSignature = this.signReceipt(receipt);
-      return receipt;
-    }
+    if (auth && typeof auth.authorizationId === 'string')
+      note.authorizationId = auth.authorizationId.slice(0, 128);
+    try { note.actionDigest =
+      W.digestRecord('WAL-ACTION-DESCRIPTOR', action); } catch {}
+    if (!auth || !auth.authorizationId || !action || !action.type ||
+        !ctx || typeof ctx !== 'object' || Array.isArray(ctx))
+      return { verdict: 'INVALID', code: 'WAL-ERR-EXP-107' };
     ctx.seq = this.#seqOf(); // gate sequence governs expiry
-    if (this.requireAuthSignature && !auth.rootAnchorRef) {
-      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
-        code: 'WAL-ERR-GOV-101', authVerified: false });
-      return { ok: false, verdict: 'UNKNOWN',
-        code: 'WAL-ERR-GOV-101', authVerified: false };
-    }
     if (this.requireAuthSignature) {
+      if (!auth.rootAnchorRef)
+        return { verdict: 'UNKNOWN', code: 'WAL-ERR-GOV-101' };
       const entry = this.#keyRegistry[auth.issuerKeyId];
-      if (!entry) {
-        safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
-          code: 'WAL-ERR-KEY-104', authVerified: false });
-        return { ok: false, verdict: 'UNKNOWN',
-          code: 'WAL-ERR-KEY-104', authVerified: false };
-      }
-      try {
-        W.verifySignedRecord('GovernanceAuthorizationRecord', auth,
-          entry.rawPubHex, undefined, this.#keyRegistry);
-      } catch (e) {
-        const code = e.code || 'WAL-ERR-FMT-005';
-        let ad = null;
-        try { ad = W.digestRecord('WAL-ACTION-DESCRIPTOR', action); }
-        catch {}
-        const claimed = typeof auth.authorizationId === 'string'
-          ? auth.authorizationId.slice(0, 128) : null;
-        safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
-          actionDigest: ad, claimedAuthorizationId: claimed,
-          authVerified: false });
-        const receipt = { ok: false,
-          verdict: e.verdict || 'INVALID', code,
-          actionDigest: ad, claimedAuthorizationId: claimed,
-          authVerified: false };
-        if (this.signReceipt)
-          receipt.receiptSignature = this.signReceipt(receipt);
-        return receipt;
-      }
+      if (!entry) return { verdict: 'UNKNOWN', code: 'WAL-ERR-KEY-104' };
+      W.verifySignedRecord('GovernanceAuthorizationRecord', auth,
+        entry.rawPubHex, undefined, this.#keyRegistry);
+      note.authVerified = true;
     }
     const snap = basisClaim;
-    let actionDigest;
-    try { actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action); }
-    catch (e) {
-      const code = e.code || 'WAL-ERR-FMT-001';
-      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
-        actionDigest: null, authorizationId: auth.authorizationId });
-      const receipt = { ok: false, verdict: 'INVALID', code,
-        actionDigest: null, authorizationId: auth.authorizationId };
-      if (this.signReceipt)
-        receipt.receiptSignature = this.signReceipt(receipt);
-      return receipt;
-    }
-    const authReject = code => {
-      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
-        actionDigest, authorizationId: auth.authorizationId });
-      const receipt = { ok: false, verdict: 'INVALID', code,
-        actionDigest, authorizationId: auth.authorizationId };
-      if (this.signReceipt)
-        receipt.receiptSignature = this.signReceipt(receipt);
-      return receipt;
-    };
+    const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+    const authReject = code => ({ verdict: 'INVALID', code });
     if (this.requireAuthSignature &&
         !(Array.isArray(auth.authorityScope) &&
           auth.authorityScope.includes(action.type)))
@@ -969,25 +962,13 @@ class ExpressionGate {
           'idempotency:epoch-revoked');
       return { ...cached, idempotentReplay: true };
     }
-    let evaluated;
-    try { evaluated = evaluateClaim(snap, {
+    const evaluated = evaluateClaim(snap, {
       keyRegistry: this.#keyRegistry,
       contradictedDigests: this.#contradicted, seq: ctx.seq,
       maxClaimWindow: this.#maxClaimWindow,
       expectedDomain: auth && auth.governanceDomain,
       expectedAuthorizationId: auth && auth.authorizationId,
       expectedActionDigest: actionDigest });
-    } catch (e) {
-      const code = e.code || 'WAL-ERR-EXP-101';
-      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
-        actionDigest, authorizationId: auth.authorizationId });
-      const receipt = { ok: false,
-        verdict: e.verdict || 'UNKNOWN', code,
-        actionDigest, authorizationId: auth.authorizationId };
-      if (this.signReceipt)
-        receipt.receiptSignature = this.signReceipt(receipt);
-      return receipt;
-    }
     let assumed = false;
     if (evaluated.correspondenceState === 'SUSPENDED' &&
         governorAssumption && this.governorKeyId) {
@@ -1002,18 +983,10 @@ class ExpressionGate {
         assumed = true;
       } catch { assumed = false; }
     }
-    if (evaluated.correspondenceState !== 'CORROBORATED' && !assumed) {
-      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
+    if (evaluated.correspondenceState !== 'CORROBORATED' && !assumed)
+      return { verdict: 'INVALID', code: 'WAL-ERR-EXP-103',
         correspondenceState: evaluated.correspondenceState,
-        claimDigest: evaluated.claimDigest, actionDigest, authorizationId: auth && auth.authorizationId });
-      const receipt = { ok: false, verdict: 'INVALID',
-        code: 'WAL-ERR-EXP-103',
-        correspondenceState: evaluated.correspondenceState,
-        claimDigest: evaluated.claimDigest, actionDigest, authorizationId: auth && auth.authorizationId };
-      if (this.signReceipt)
-        receipt.receiptSignature = this.signReceipt(receipt);
-      return receipt;
-    }
+        claimDigest: evaluated.claimDigest };
     const executor = Object.prototype.hasOwnProperty.call(
       this.#executors, action.type) ? this.#executors[action.type] : null;
     if (typeof executor !== 'function')
@@ -1025,8 +998,10 @@ class ExpressionGate {
         : evaluated.correspondenceState,
       basisClaimDigest: evaluated.claimDigest,
       actionDigest, authorizationId: auth.authorizationId };
-      if (this.signReceipt && out.ok)
-        out.receiptSignature = this.signReceipt(out);
+      if (this.signReceipt && out.ok) {
+        try { out.receiptSignature = this.signReceipt(out); }
+        catch { out.receiptUnsigned = true; }
+      }
       return out; };
     const token = { actionDigest, epoch: this.epoch,
       authorizationId: auth.authorizationId };
@@ -1036,9 +1011,9 @@ class ExpressionGate {
         if (token.epoch !== this.epoch)
           throw Object.assign(new Error('epoch'),
             { verdict: 'FROZEN', code: 'WAL-ERR-EXP-110' });
+        note.executionStarted = true;
         return executor(action.params, token);
-      },
-      onAudit });
+      } });
     const done = out => {
       if (idemKey && out && out.ok) this.receiptCache.set(idemKey, { ...out, epoch: token.epoch });
       return out;
