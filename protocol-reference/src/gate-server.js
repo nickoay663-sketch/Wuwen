@@ -140,7 +140,8 @@ if (config.socketPath) {
           } else out = gate.rejectUnprocessed('WAL-ERR-EXP-106', audit);
         } catch (e) {
           out = entered ? { ok: false, verdict: 'UNKNOWN',
-              code: 'WAL-ERR-GEN-001' }
+              code: (e && e.code) || 'WAL-ERR-GEN-001',
+              stage: 'gate:fallback' }
             : gate.rejectUnprocessed('WAL-ERR-GEN-001', audit);
         }
         sock.write(JSON.stringify(out) + '\n');
