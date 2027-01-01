@@ -1030,7 +1030,11 @@ class ExpressionGate {
         return executor(action.params, token);
       } });
     const done = out => {
-      if (idemKey && out && out.ok) this.receiptCache.set(idemKey, { ...out, epoch: token.epoch });
+      if (idemKey && out && out.ok) {
+        if (this.receiptCache.size >= 10000)
+          this.receiptCache.delete(this.receiptCache.keys().next().value);
+        this.receiptCache.set(idemKey, { ...out, epoch: token.epoch });
+      }
       return out;
     };
     return (r && typeof r.then === 'function')
