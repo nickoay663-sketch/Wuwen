@@ -17,14 +17,13 @@ function anchorAppend(file, recordDigest) {
 }
 function anchorAppendLocked(file, recordDigest) {
   let prev = '0'.repeat(64);
+  let seq = 1;
   if (fs.existsSync(file)) {
     const lines = fs.readFileSync(file, 'utf8').trim().split('\n')
       .filter(Boolean);
+    seq = lines.length + 1;
     if (lines.length) prev = JSON.parse(lines[lines.length - 1]).digest;
   }
-  const seq = fs.existsSync(file)
-    ? fs.readFileSync(file, 'utf8').trim().split('\n')
-        .filter(Boolean).length + 1 : 1;
   const digest = crypto.createHash('sha256')
     .update(prev + recordDigest + seq).digest('hex');
   const fd2 = fs.openSync(file, 'a');
