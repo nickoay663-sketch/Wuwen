@@ -68,6 +68,13 @@ const gate = new X.ExpressionGate({
       Buffer.from(JSON.stringify(receipt)), key).toString('hex');
   }) : null,
 });
+let queue = Promise.resolve();
+function commitSerial(request) {
+  const run = () => gate.commit({ ...request, onAudit: audit });
+  const p = queue.then(run, run);
+  queue = p.then(() => {}, () => {});
+  return p;
+}
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async line => {
   let out, entered = false;
@@ -75,7 +82,7 @@ rl.on('line', async line => {
     const req = JSON.parse(line);
     if (req.op === 'commit') {
       entered = true;
-      out = await gate.commit({ ...req.request, onAudit: audit });
+      out = await commitSerial(req.request);
       if (out.ok && !out.idempotentReplay) { try { audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null }); } catch { process.stderr.write('AUDIT_AFTER_COMMIT_FAILED\n'); } }
     }
     else out = gate.rejectUnprocessed('WAL-ERR-EXP-106', audit);
@@ -126,7 +133,7 @@ if (config.socketPath) {
           const req = JSON.parse(line);
           if (req.op === 'commit') {
             entered = true;
-            out = await gate.commit({ ...req.request, onAudit: audit });
+            out = await commitSerial(req.request);
             if (out.ok && !out.idempotentReplay) { try { audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null }); } catch { process.stderr.write('AUDIT_AFTER_COMMIT_FAILED\n'); } }
           } else out = gate.rejectUnprocessed('WAL-ERR-EXP-106', audit);
         } catch (e) {
