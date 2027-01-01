@@ -72,7 +72,7 @@ rl.on('line', async line => {
     const req = JSON.parse(line);
     if (req.op === 'commit') {
       out = await gate.commit({ ...req.request, onAudit: audit });
-      if (out.ok) audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.claimDigest || null, authorizationId: out.authorizationId || null, actionDigest: out.actionDigest || null });
+      if (out.ok) audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null });
     }
     else out = { ok: false, verdict: 'UNKNOWN', code: 'WAL-ERR-EXP-106' };
   } catch (e) {
@@ -120,7 +120,7 @@ if (config.socketPath) {
           const req = JSON.parse(line);
           if (req.op === 'commit') {
             out = await gate.commit({ ...req.request, onAudit: audit });
-            if (out.ok) audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.claimDigest || null, authorizationId: out.authorizationId || null, actionDigest: out.actionDigest || null });
+            if (out.ok) audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null });
           } else out = { ok: false, verdict: 'UNKNOWN',
               code: 'WAL-ERR-EXP-106' };
         } catch (e) {

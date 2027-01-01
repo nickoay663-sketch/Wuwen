@@ -288,10 +288,10 @@ def evaluate_claim(claim, seq, contradicted=(), max_window=None):
             'correspondenceState': state,
             'meaning': 'SELF_CONSISTENT_ONLY'}
 
-def evaluate_claim_evidence(claim, seq, registry, contradicted=()):
+def evaluate_claim_evidence(claim, seq, registry, contradicted=(), max_window=None):
     """Evidence-verified evaluation: CORROBORATED only when a
     registered verifier signature binds the claim fields."""
-    base = evaluate_claim(claim, seq, contradicted)
+    base = evaluate_claim(claim, seq, contradicted, max_window)
     if base['correspondenceState'] in ('OPINION_LABELED', 'EXPIRED',
                                        'CONTRADICTED', 'SUSPENDED'):
         return base
@@ -303,7 +303,7 @@ def evaluate_claim_evidence(claim, seq, registry, contradicted=()):
               'speakerId': claim.get('speakerId'),
               'statementDigest': claim.get('statementDigest'),
               'claimKind': claim.get('claimKind'),
-              'correspondentRef': claim.get('correspondentRef'),
+              'correspondentRef': (claim.get('correspondentRef') or '').strip(),
               'validUntil': claim.get('validUntil'),
               'governanceDomain': claim.get('governanceDomain') or '',
               'authorizationId': ev.get('authorizationId') or '',

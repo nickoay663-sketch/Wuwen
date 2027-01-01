@@ -471,3 +471,12 @@ test('OUTBOX fake success never confirmed', () => {
   assert.strictEqual(O.consumeOutbox(f,
     () => ({ sent: true }))[0].state, 'SENT');
 });
+test('R10 anchor seq disorder rejected', () => {
+  const A = require('../src/anchor.js');
+  const dir = tmp(); const f = path.join(dir, 'anchor.log');
+  A.anchorAppend(f, 'a'.repeat(64));
+  const lines = fs.readFileSync(f, 'utf8').trim().split('\n');
+  const e = JSON.parse(lines[0]); e.seq = 7;
+  fs.writeFileSync(f, JSON.stringify(e) + '\n');
+  assert.strictEqual(A.anchorVerify(f).ok, false);
+});

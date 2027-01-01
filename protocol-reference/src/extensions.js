@@ -968,7 +968,7 @@ class ExpressionGate {
       },
       onAudit });
     const done = out => {
-      if (idemKey && out && out.ok) this.receiptCache.set(idemKey, { ...out, epoch: this.epoch });
+      if (idemKey && out && out.ok) this.receiptCache.set(idemKey, { ...out, epoch: token.epoch });
       return out;
     };
     return (r && typeof r.then === 'function')
