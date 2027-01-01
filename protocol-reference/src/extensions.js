@@ -887,7 +887,7 @@ class ExpressionGate {
       : this.#reject(out, note, onAudit);
     try {
       onAudit = request && request.onAudit;
-      const r = this.#commit(request, note);
+      const r = this.#commit(request, note, onAudit);
       return r && typeof r.then === 'function'
         ? r.then(settle, e => this.#reject(e, note, onAudit))
         : settle(r);
@@ -919,7 +919,7 @@ class ExpressionGate {
     }
     return receipt;
   }
-  #commit(request, note) {
+  #commit(request, note, onAudit) {
     // whole-request snapshot: serialize then parse, use only the copy
     const { auth, ctx, action, basisClaim, governorAssumption,
       idempotencyKey } =
