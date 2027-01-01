@@ -40,3 +40,8 @@ test('R30 outbox HMAC tag forged without key fails', () => {
   O.consumeOutbox(f, () => { sent++; return { sent: true }; }, 'secret');
   assert.strictEqual(sent, 1);
 });
+test('R31 auditFailed flag present in gate source', () => {
+  const src = fs.readFileSync(require('node:path').join(__dirname,
+    '../src/gate-server.js'), 'utf8');
+  assert.ok(src.includes('auditFailed'));
+});
