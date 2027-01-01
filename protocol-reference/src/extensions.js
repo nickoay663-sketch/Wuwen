@@ -883,8 +883,15 @@ class ExpressionGate {
     const { auth, ctx, action, basisClaim, governorAssumption,
       idempotencyKey } =
       JSON.parse(JSON.stringify(request));
-    if (!auth || !auth.authorizationId || !action || !action.type)
-      return { ok: false, verdict: 'INVALID', code: 'WAL-ERR-EXP-107' };
+    if (!auth || !auth.authorizationId || !action || !action.type || !ctx) {
+      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
+        code: 'WAL-ERR-EXP-107', authVerified: false });
+      const receipt = { ok: false, verdict: 'INVALID',
+        code: 'WAL-ERR-EXP-107', authVerified: false };
+      if (this.signReceipt)
+        receipt.receiptSignature = this.signReceipt(receipt);
+      return receipt;
+    }
     ctx.seq = this.#seqOf(); // gate sequence governs expiry
     if (this.requireAuthSignature && !auth.rootAnchorRef) {
       safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
