@@ -29,7 +29,9 @@ function consumeOutbox(file, sendFn) {
     results.push({ upstreamId: e.upstreamId, state });
   }
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
+  const fd3 = fs.openSync(tmp, 'w');
+  fs.writeSync(fd3, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
+  fs.fsyncSync(fd3); fs.closeSync(fd3);
   fs.renameSync(tmp, file);
   return results;
 }
