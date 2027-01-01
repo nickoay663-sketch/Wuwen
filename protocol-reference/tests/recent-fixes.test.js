@@ -1,0 +1,32 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+test('R28 anchor external head required', () => {
+  const A = require('../src/anchor.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wal-'));
+  const f = path.join(dir, 'a.log');
+  A.anchorAppend(f, 'a'.repeat(64));
+  assert.strictEqual(A.anchorVerifyExternal(f).ok, false);
+  assert.strictEqual(A.anchorVerifyExternal(f,
+    A.anchorVerify(f).head).ok, true);
+});
+test('R28 outbox forged CONFIRMED not trusted', () => {
+  const O = require('../src/outbox.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wal-'));
+  const f = path.join(dir, 'o.log');
+  fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u1',
+    state: 'CONFIRMED', to: 'x' }) + '\n');
+  let sent = 0;
+  O.consumeOutbox(f, () => { sent++; return { sent: true }; });
+  assert.strictEqual(sent, 1);
+});
+test('R28 anchor corrupt line structured', () => {
+  const A = require('../src/anchor.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wal-'));
+  const f = path.join(dir, 'a.log');
+  fs.writeFileSync(f, 'not json\n');
+  assert.strictEqual(A.anchorVerify(f).ok, false);
+});
