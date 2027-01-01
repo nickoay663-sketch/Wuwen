@@ -20,7 +20,7 @@ test('R28 outbox forged CONFIRMED not trusted', () => {
   fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u1',
     state: 'CONFIRMED', to: 'x' }) + '\n');
   let sent = 0;
-  O.consumeOutbox(f, () => { sent++; return { sent: true }; });
+  O.consumeOutbox(f, () => { sent++; return { sent: true }; }, 'k');
   assert.strictEqual(sent, 1);
 });
 test('R28 anchor corrupt line structured', () => {

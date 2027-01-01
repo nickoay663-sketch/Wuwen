@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 function stateTag(e, key){const m=[e.upstreamId,e.state,e.to,e.bodyDigest,e.epoch,e.authorizationId].map(v=>{const s=String(v??'');return s.length+':'+s;}).join('|');return key?crypto.createHmac('sha256',key).update(m).digest('hex'):crypto.createHash('sha256').update(m).digest('hex');}
 function consumeOutbox(file, sendFn, key) {
+  if(!key) return [{state:'UNKNOWN',code:'WAL-ERR-OUT-003'}];
   const lock = file + '.lock';
   let fdLock;
   try { fdLock = fs.openSync(lock, 'wx'); }

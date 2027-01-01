@@ -465,11 +465,11 @@ test('OUTBOX fake success never confirmed', () => {
   const O = require('../src/outbox.js');
   const dir = tmp(); const f = path.join(dir, 'outbox.log');
   fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u1' }) + '\n');
-  assert.strictEqual(O.consumeOutbox(f, () => ({}))[0].state, 'FAILED');
+  assert.strictEqual(O.consumeOutbox(f, () => ({}), 'k')[0].state, 'FAILED');
   assert.strictEqual(O.consumeOutbox(f,
-    () => { throw new Error('5xx'); })[0].state, 'FAILED');
+    () => { throw new Error('5xx'); }, 'k')[0].state, 'FAILED');
   assert.strictEqual(O.consumeOutbox(f,
-    () => ({ sent: true }))[0].state, 'SENT');
+    () => ({ sent: true }), 'k')[0].state, 'SENT');
 });
 test('R10 anchor seq disorder rejected', () => {
   const A = require('../src/anchor.js');
