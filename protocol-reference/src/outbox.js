@@ -2,8 +2,8 @@
 // any failure -> FAILED, never silently CONFIRMED.
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-function stateTag(e){return crypto.createHash('sha256').update([e.upstreamId,e.state,e.to,e.bodyDigest,e.epoch,e.authorizationId].map(String).join('|')).digest('hex');}
-function consumeOutbox(file, sendFn) {
+function stateTag(e, key){const m=[e.upstreamId,e.state,e.to,e.bodyDigest,e.epoch,e.authorizationId].map(v=>{const s=String(v??'');return s.length+':'+s;}).join('|');return key?crypto.createHmac('sha256',key).update(m).digest('hex'):crypto.createHash('sha256').update(m).digest('hex');}
+function consumeOutbox(file, sendFn, key) {
   if (!fs.existsSync(file)) return [];
   const results = [];
   const entries = [];
@@ -17,7 +17,7 @@ function consumeOutbox(file, sendFn) {
     let state = 'QUEUED';
     try {
       if ((e.state === 'CONFIRMED' || e.state === 'SENT') &&
-          e.stateTag === stateTag(e)) {
+          e.stateTag === stateTag(e, key)) {
         results.push({ upstreamId: e.upstreamId, state: e.state });
         continue;
       }
@@ -25,7 +25,7 @@ function consumeOutbox(file, sendFn) {
       state = r && r.confirmed === true ? 'CONFIRMED'
         : r && r.sent ? 'SENT' : 'FAILED';
     } catch { state = 'FAILED'; }
-    e.state = state; e.stateTag = stateTag(e);
+    e.state = state; e.stateTag = stateTag(e, key);
     results.push({ upstreamId: e.upstreamId, state });
   }
   const tmp = file + '.tmp.' + process.pid;

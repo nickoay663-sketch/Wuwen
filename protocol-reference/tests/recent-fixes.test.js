@@ -30,3 +30,13 @@ test('R28 anchor corrupt line structured', () => {
   fs.writeFileSync(f, 'not json\n');
   assert.strictEqual(A.anchorVerify(f).ok, false);
 });
+test('R30 outbox HMAC tag forged without key fails', () => {
+  const O = require('../src/outbox.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wal-'));
+  const f = path.join(dir, 'o.log');
+  fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u2',
+    state: 'CONFIRMED', to: 'x', stateTag: 'deadbeef' }) + '\n');
+  let sent = 0;
+  O.consumeOutbox(f, () => { sent++; return { sent: true }; }, 'secret');
+  assert.strictEqual(sent, 1);
+});
