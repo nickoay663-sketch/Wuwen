@@ -7,7 +7,7 @@ function consumeOutbox(file, sendFn) {
   const entries = [];
   for (const l of fs.readFileSync(file, 'utf8').split('\n')) {
     if (!l.trim()) continue;
-    try { entries.push(JSON.parse(l)); }
+    try { const v = JSON.parse(l); if (v && typeof v === 'object') entries.push(v); else results.push({ upstreamId: null, state: 'FAILED' }); }
     catch { results.push({ upstreamId: null, state: 'FAILED' }); }
   }
   for (const e of entries) {
@@ -21,8 +21,12 @@ function consumeOutbox(file, sendFn) {
       state = r && r.confirmed === true ? 'CONFIRMED'
         : r && r.sent ? 'SENT' : 'FAILED';
     } catch { state = 'FAILED'; }
+    e.state = state;
     results.push({ upstreamId: e.upstreamId, state });
   }
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
+  fs.renameSync(tmp, file);
   return results;
 }
 module.exports = { consumeOutbox };
