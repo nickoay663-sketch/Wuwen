@@ -120,7 +120,7 @@ if (config.socketPath) {
     }
   }
   try { fs.unlinkSync(config.socketPath); } catch {}
-  net.createServer(sock => {
+  net.createServer(sock => { sock.on('error', () => {});
     let buf = '';
     const decoder = new StringDecoder('utf8');
     sock.on('data', async d => {

@@ -8,7 +8,8 @@ function consumeOutbox(file, sendFn) {
   for (const l of fs.readFileSync(file, 'utf8').split('\n')) {
     if (!l.trim()) continue;
     try { const v = JSON.parse(l); if (v && typeof v === 'object') entries.push(v); else results.push({ upstreamId: null, state: 'FAILED' }); }
-    catch { results.push({ upstreamId: null, state: 'FAILED' }); }
+    catch { results.push({ upstreamId: null, state: 'FAILED' });
+      try { fs.appendFileSync(file + '.corrupt.ndjson', l + '\n'); } catch {} }
   }
   for (const e of entries) {
     let state = 'QUEUED';
