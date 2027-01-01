@@ -80,6 +80,10 @@ Object.assign(W.SCHEMAS, {
     revocationDigest:['DG',1], freezeStatus:['EN',1,'freezeStatus'],
     externalAnchorRef:['DG?',1],
     issuerKeyId:['DG',1], signature:['SG',1] } },
+  GovernorAssumptionRecord: { domain: 'WAL-GOVERNOR-ASSUMPTION', fields: {
+    claimDigest:['DG',1], actionDigest:['DG',1],
+    reasonDigest:['DG',1], validUntil:['SQ',1],
+    issuerKeyId:['DG',1], signature:['SG',1] } },
   AuditEvent: { domain: 'WAL-AUDIT-EVENT', fields: {
     eventId:['ID',1], governanceDomain:['ID',1],
     eventType:['EN',1,'eventType'], sequence:['SQ',1],
