@@ -27,8 +27,11 @@ const auditFile = config.auditFile;
 function audit(ev) {
   if (auditFile) fs.appendFileSync(auditFile,
     JSON.stringify({ ...ev, atSeq: lastSeq }) + '\n');
-  if (config.anchorFile && ev.claimDigest)
-    Anchor.anchorAppend(config.anchorFile, ev.claimDigest);
+  if (config.anchorFile) {
+    const digest = crypto.createHash('sha256')
+      .update(JSON.stringify(ev)).digest('hex');
+    Anchor.anchorAppend(config.anchorFile, digest);
+  }
 }
 const gate = new X.ExpressionGate({
   keyRegistry: config.keyRegistry || {},
@@ -78,6 +81,13 @@ rl.on('line', async line => {
   process.stdout.write(JSON.stringify(out) + '\n');
 });
 
+if (config.gatePrivateKeyFile) {
+  const kst0 = fs.statSync(config.gatePrivateKeyFile);
+  if ((kst0.mode & 0o077) !== 0) {
+    process.stderr.write('gate private key must be 0600\n');
+    process.exit(2);
+  }
+}
 if (config.socketPath) {
   const net = require('node:net');
   const path = require('node:path');

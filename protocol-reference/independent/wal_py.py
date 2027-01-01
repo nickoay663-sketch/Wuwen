@@ -295,10 +295,18 @@ def evaluate_claim_evidence(claim, seq, registry, contradicted=()):
     entry = registry.get(ev.get('verifierKeyId'))
     if not entry:
         return {**base, 'correspondenceState': 'SELF_REPORTED'}
-    record = {k: claim[k] for k in sorted(claim) if k != 'evidence'}
-    record['correspondentRef'] = claim.get('correspondentRef')
+    record = {'claimId': claim.get('claimId'),
+              'speakerId': claim.get('speakerId'),
+              'statementDigest': claim.get('statementDigest'),
+              'claimKind': claim.get('claimKind'),
+              'correspondentRef': claim.get('correspondentRef'),
+              'validUntil': claim.get('validUntil'),
+              'governanceDomain': claim.get('governanceDomain') or '',
+              'authorizationId': ev.get('authorizationId') or '',
+              'actionDigest': ev.get('actionDigest') or '',
+              'verifierKeyId': ev.get('verifierKeyId')}
     try:
-        ok = verify_signed('WAL-EVIDENCE', record,
+        ok = verify_signed('WAL-EXPRESSION-EVIDENCE', record,
                            ev.get('signature', ''), entry)
     except Exception:
         ok = False

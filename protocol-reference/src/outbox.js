@@ -3,14 +3,22 @@
 const fs = require('node:fs');
 function consumeOutbox(file, sendFn) {
   if (!fs.existsSync(file)) return [];
-  const entries = fs.readFileSync(file, 'utf8').trim().split('\n')
-    .filter(Boolean).map(l => JSON.parse(l));
   const results = [];
+  const entries = [];
+  for (const l of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (!l.trim()) continue;
+    try { entries.push(JSON.parse(l)); }
+    catch { results.push({ upstreamId: null, state: 'FAILED' }); }
+  }
   for (const e of entries) {
     let state = 'QUEUED';
     try {
+      if (e.state === 'CONFIRMED' || e.state === 'SENT') {
+        results.push({ upstreamId: e.upstreamId, state: e.state });
+        continue;
+      }
       const r = sendFn(e);
-      state = r && r.confirmed ? 'CONFIRMED'
+      state = r && r.confirmed === true ? 'CONFIRMED'
         : r && r.sent ? 'SENT' : 'FAILED';
     } catch { state = 'FAILED'; }
     results.push({ upstreamId: e.upstreamId, state });
