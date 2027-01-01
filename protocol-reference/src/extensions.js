@@ -908,6 +908,9 @@ class ExpressionGate {
           auth.authorityScope.includes(action.type)))
       return { ok: false, verdict: 'INVALID',
         code: 'WAL-ERR-GOV-119', stage: 'auth:action-scope' };
+    if (this.requireAuthSignature && !auth.actionDigest)
+      return { ok: false, verdict: 'INVALID',
+        code: 'WAL-ERR-GOV-121', stage: 'auth:action-digest-required' };
     if (auth.actionDigest && auth.actionDigest !== actionDigest)
       return { ok: false, verdict: 'INVALID',
         code: 'WAL-ERR-GOV-120', stage: 'auth:action-digest' };

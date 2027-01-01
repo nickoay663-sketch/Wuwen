@@ -269,6 +269,8 @@ if __name__ == "__main__":
 
 def evaluate_claim(claim, seq, contradicted=(), *, max_window):
     """JS order: EXPIRED, OPINION, SUSPENDED, CONTRADICTED."""
+    if not isinstance(max_window, int) or isinstance(max_window, bool) or max_window <= 0:
+        raise ValueError('max_window must be positive int')
     ref = claim.get('correspondentRef')
     ref = ref.strip() if isinstance(ref, str) else ''
     if seq > claim.get('validUntil', 0) or (

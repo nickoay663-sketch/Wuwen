@@ -301,7 +301,7 @@ const ENUMS = {
     'REVOCATION','FREEZE','UNFREEZE','RECOVERY',
     'WITNESS_COMMITMENT','EXECUTION'],
   scope: ['MODIFY_SPEC','APPROVE_VERIFIER','MIGRATE_ROOT',
-    'ROTATE_KEY','START_RECOVERY','UNFREEZE','DELEGATE','EXECUTE'],
+    'ROTATE_KEY','START_RECOVERY','UNFREEZE','DELEGATE','EXECUTE','RECORD','SEND_MESSAGE'],
   revocationStatus: ['ACTIVE','SUSPENDED','REVOKED','EXPIRED',
     'TERMINATED','UNKNOWN'],
   freezeStatus: ['NOT_FROZEN','FROZEN'],
@@ -330,7 +330,7 @@ const SCHEMAS = {
     validFrom:['SQ',1], validUntil:['SQ',1], governanceEpoch:['EP',1],
     policyDigest:['DG',1], dependencyDigest:['DG',1],
     revocationStatus:['EN',1,'revocationStatus'],
-    authorizationEvidence:['ARDG',1], issuerKeyId:['DG',1],
+    authorizationEvidence:['ARDG',1], actionDigest:['DG',0], issuerKeyId:['DG',1],
     signature:['SG',1] } },
   GovernanceDelegationRecord: { domain: 'WAL-GOV-DELEGATION', fields: {
     delegationId:['ID',1], parentAuthorizationId:['ID',1],
