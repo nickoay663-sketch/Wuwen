@@ -35,9 +35,17 @@ function anchorVerify(file) {
   if (!fs.existsSync(file)) return { ok: false, verdict: 'UNKNOWN',
     code: 'WAL-ERR-ANC-001' };
   let prev = '0'.repeat(64);
-  for (const line of fs.readFileSync(file, 'utf8').trim()
-      .split('\n').filter(Boolean)) {
+  const lines = fs.readFileSync(file, 'utf8').trim()
+    .split('\n').filter(Boolean);
+  if (!lines.length) return { ok: false, verdict: 'UNKNOWN',
+    code: 'WAL-ERR-ANC-001' };
+  let expectSeq = 1;
+  for (const line of lines) {
     const e = JSON.parse(line);
+    if (e.seq !== expectSeq)
+      return { ok: false, verdict: 'CONFLICT',
+        code: 'WAL-ERR-ANC-005' };
+    expectSeq++;
     const expect = crypto.createHash('sha256')
       .update(e.prev + e.recordDigest + (e.seq || '')).digest('hex');
     if (e.prev !== prev || e.digest !== expect)

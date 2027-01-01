@@ -937,11 +937,11 @@ class ExpressionGate {
     if (evaluated.correspondenceState !== 'CORROBORATED' && !assumed) {
       safeAuditHook(onAudit, { type: 'COMMIT_REJECTED',
         correspondenceState: evaluated.correspondenceState,
-        claimDigest: evaluated.claimDigest });
+        claimDigest: evaluated.claimDigest, actionDigest, authorizationId: auth && auth.authorizationId });
       const receipt = { ok: false, verdict: 'INVALID',
         code: 'WAL-ERR-EXP-103',
         correspondenceState: evaluated.correspondenceState,
-        claimDigest: evaluated.claimDigest };
+        claimDigest: evaluated.claimDigest, actionDigest, authorizationId: auth && auth.authorizationId };
       if (this.signReceipt)
         receipt.receiptSignature = this.signReceipt(receipt);
       return receipt;
@@ -968,7 +968,7 @@ class ExpressionGate {
       },
       onAudit });
     const done = out => {
-      if (idemKey && out && out.ok) this.receiptCache.set(idemKey, out);
+      if (idemKey && out && out.ok) this.receiptCache.set(idemKey, { ...out, epoch: this.epoch });
       return out;
     };
     return (r && typeof r.then === 'function')

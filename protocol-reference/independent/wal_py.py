@@ -267,16 +267,20 @@ if __name__ == "__main__":
             data["domain"], rec, rec["signature"], data["pubkey"]),
     }, sort_keys=True))
 
-def evaluate_claim(claim, seq, contradicted=()):
-    """Expression layer parity (minimal): correspondence state only."""
-    if claim.get('claimKind') == 'OPINION':
-        state = 'OPINION_LABELED'
-    elif claim.get('validUntil', 0) < seq:
+def evaluate_claim(claim, seq, contradicted=(), max_window=None):
+    """JS order: EXPIRED, OPINION, SUSPENDED, CONTRADICTED."""
+    ref = claim.get('correspondentRef')
+    ref = ref.strip() if isinstance(ref, str) else ''
+    if seq > claim.get('validUntil', 0) or (
+            max_window is not None
+            and claim.get('validUntil', 0) - seq > max_window):
         state = 'EXPIRED'
+    elif claim.get('claimKind') == 'OPINION':
+        state = 'OPINION_LABELED'
+    elif not ref or ref.lower() == 'none':
+        state = 'SUSPENDED'
     elif claim.get('statementDigest') in contradicted:
         state = 'CONTRADICTED'
-    elif not claim.get('correspondentRef'):
-        state = 'SUSPENDED'
     else:
         state = 'SELF_REPORTED'
     return {'verdict': 'VALID' if state in
