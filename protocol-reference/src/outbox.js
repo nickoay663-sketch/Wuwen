@@ -28,7 +28,7 @@ function consumeOutbox(file, sendFn) {
     e.state = state; e.stateTag = stateTag(e);
     results.push({ upstreamId: e.upstreamId, state });
   }
-  const tmp = file + '.tmp';
+  const tmp = file + '.tmp.' + process.pid;
   const fd3 = fs.openSync(tmp, 'w');
   fs.writeSync(fd3, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
   fs.fsyncSync(fd3); fs.closeSync(fd3);
