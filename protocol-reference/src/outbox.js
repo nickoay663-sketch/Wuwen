@@ -2,7 +2,7 @@
 // any failure -> FAILED, never silently CONFIRMED.
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-function stateTag(e){return crypto.createHash('sha256').update(String(e.upstreamId)+'|'+String(e.state)).digest('hex').slice(0,16);}
+function stateTag(e){return crypto.createHash('sha256').update([e.upstreamId,e.state,e.to,e.bodyDigest,e.epoch,e.authorizationId].map(String).join('|')).digest('hex');}
 function consumeOutbox(file, sendFn) {
   if (!fs.existsSync(file)) return [];
   const results = [];
