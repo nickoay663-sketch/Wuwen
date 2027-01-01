@@ -964,6 +964,10 @@ class ExpressionGate {
       : null;
     if (idemKey && this.receiptCache.has(idemKey)) {
       const cached = this.receiptCache.get(idemKey);
+      if (this.revokedAuthorizations &&
+          this.revokedAuthorizations.has(auth.authorizationId))
+        throw invalid('WAL-ERR-GOV-122', 'GOV-04',
+          'idempotency:revoked');
       if (cached.epoch !== undefined && cached.epoch !== this.epoch)
         throw invalid('WAL-ERR-GOV-118', 'GOV-04',
           'idempotency:epoch-revoked');
