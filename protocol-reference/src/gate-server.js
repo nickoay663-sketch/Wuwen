@@ -26,9 +26,11 @@ function seqOf() {
   return seq;
 }
 const auditFile = config.auditFile;
+let auditSeq = 0;
 function audit(ev) {
+  auditSeq += 1;
   if (auditFile) fs.appendFileSync(auditFile,
-    JSON.stringify({ ...ev, atSeq: lastSeq }) + '\n');
+    JSON.stringify({ ...ev, atSeq: lastSeq, auditSeq }) + '\n');
   if (config.anchorFile) {
     const digest = crypto.createHash('sha256')
       .update(JSON.stringify(ev)).digest('hex');
