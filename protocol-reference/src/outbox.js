@@ -1,6 +1,8 @@
 // Outbox consumer state machine: QUEUED -> SENT -> CONFIRMED,
 // any failure -> FAILED, never silently CONFIRMED.
 const fs = require('node:fs');
+const crypto = require('node:crypto');
+function stateTag(e){return crypto.createHash('sha256').update(String(e.upstreamId)+'|'+String(e.state)).digest('hex').slice(0,16);}
 function consumeOutbox(file, sendFn) {
   if (!fs.existsSync(file)) return [];
   const results = [];
@@ -14,7 +16,8 @@ function consumeOutbox(file, sendFn) {
   for (const e of entries) {
     let state = 'QUEUED';
     try {
-      if (e.state === 'CONFIRMED' || e.state === 'SENT') {
+      if ((e.state === 'CONFIRMED' || e.state === 'SENT') &&
+          e.stateTag === stateTag(e)) {
         results.push({ upstreamId: e.upstreamId, state: e.state });
         continue;
       }
@@ -22,7 +25,7 @@ function consumeOutbox(file, sendFn) {
       state = r && r.confirmed === true ? 'CONFIRMED'
         : r && r.sent ? 'SENT' : 'FAILED';
     } catch { state = 'FAILED'; }
-    e.state = state;
+    e.state = state; e.stateTag = stateTag(e);
     results.push({ upstreamId: e.upstreamId, state });
   }
   const tmp = file + '.tmp';
