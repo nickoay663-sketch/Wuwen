@@ -29,8 +29,10 @@ const auditFile = config.auditFile;
 let auditSeq = 0;
 function audit(ev) {
   auditSeq += 1;
-  if (auditFile) fs.appendFileSync(auditFile,
-    JSON.stringify({ ...ev, atSeq: lastSeq, auditSeq }) + '\n');
+  if (auditFile) { const fd4 = fs.openSync(auditFile, 'a');
+    fs.writeSync(fd4,
+      JSON.stringify({ ...ev, atSeq: lastSeq, auditSeq }) + '\n');
+    fs.fsyncSync(fd4); fs.closeSync(fd4); }
   if (config.anchorFile) {
     const digest = crypto.createHash('sha256')
       .update(JSON.stringify(ev)).digest('hex');
