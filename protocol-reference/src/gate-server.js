@@ -73,7 +73,7 @@ rl.on('line', async line => {
     if (req.op === 'commit') {
       entered = true;
       out = await gate.commit({ ...req.request, onAudit: audit });
-      if (out.ok) { try { audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null }); } catch { out = { ...out, auditAfterCommitFailed: true }; } }
+      if (out.ok) { try { audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null }); } catch { process.stderr.write('AUDIT_AFTER_COMMIT_FAILED\n'); } }
     }
     else out = gate.rejectUnprocessed('WAL-ERR-EXP-106', audit);
   } catch (e) {
@@ -124,7 +124,7 @@ if (config.socketPath) {
           if (req.op === 'commit') {
             entered = true;
             out = await gate.commit({ ...req.request, onAudit: audit });
-            if (out.ok) { try { audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null }); } catch { out = { ...out, auditAfterCommitFailed: true }; } }
+            if (out.ok) { try { audit({ type: 'COMMIT_ACCEPTED', code: null, claimDigest: out.basisClaimDigest || null, authorizationId: (req.request && req.request.auth && req.request.auth.authorizationId) || null, actionDigest: out.actionDigest || null }); } catch { process.stderr.write('AUDIT_AFTER_COMMIT_FAILED\n'); } }
           } else out = gate.rejectUnprocessed('WAL-ERR-EXP-106', audit);
         } catch (e) {
           out = entered ? { ok: false, verdict: 'UNKNOWN',

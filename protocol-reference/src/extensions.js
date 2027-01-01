@@ -960,7 +960,15 @@ class ExpressionGate {
       if (cached.epoch !== undefined && cached.epoch !== this.epoch)
         throw invalid('WAL-ERR-GOV-118', 'GOV-04',
           'idempotency:epoch-revoked');
-      return { ...cached, idempotentReplay: true };
+      const replay = { ...cached, idempotentReplay: true };
+      delete replay.receiptSignature;
+      if (this.signReceipt) {
+        try { replay.receiptSignature = this.signReceipt(replay); }
+        catch { replay.receiptUnsigned = true; }
+      }
+      safeAuditHook(onAudit, { type: 'COMMIT_REPLAYED',
+        authorizationId: auth.authorizationId, actionDigest });
+      return replay;
     }
     const evaluated = evaluateClaim(snap, {
       keyRegistry: this.#keyRegistry,
