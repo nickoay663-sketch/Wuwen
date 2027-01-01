@@ -903,6 +903,14 @@ class ExpressionGate {
     }
     const snap = basisClaim;
     const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+    if (this.requireAuthSignature &&
+        !(Array.isArray(auth.authorityScope) &&
+          auth.authorityScope.includes(action.type)))
+      return { ok: false, verdict: 'INVALID',
+        code: 'WAL-ERR-GOV-119', stage: 'auth:action-scope' };
+    if (auth.actionDigest && auth.actionDigest !== actionDigest)
+      return { ok: false, verdict: 'INVALID',
+        code: 'WAL-ERR-GOV-120', stage: 'auth:action-digest' };
     const idemKey = idempotencyKey
       ? auth.authorizationId + ':' + actionDigest + ':' + idempotencyKey
       : null;
@@ -952,11 +960,14 @@ class ExpressionGate {
       return { ok: false, verdict: 'UNKNOWN', code: 'WAL-ERR-EXP-105' };
     const boundCtx = { ...ctx, basisClaimDigest: evaluated.claimDigest,
       actionDigest };
-    const finish = r => ({ ...r,
+    const finish = r => { const out = { ...r,
       correspondenceState: assumed ? 'GOVERNOR_ASSUMED'
         : evaluated.correspondenceState,
       basisClaimDigest: evaluated.claimDigest,
-      actionDigest, authorizationId: auth.authorizationId });
+      actionDigest, authorizationId: auth.authorizationId };
+      if (this.signReceipt && out.ok)
+        out.receiptSignature = this.signReceipt(out);
+      return out; };
     const token = { actionDigest, epoch: this.epoch,
       authorizationId: auth.authorizationId };
     const r = commitProtectedAction({ auth, ctx: boundCtx,
