@@ -906,8 +906,13 @@ class ExpressionGate {
     const idemKey = idempotencyKey
       ? auth.authorizationId + ':' + actionDigest + ':' + idempotencyKey
       : null;
-    if (idemKey && this.receiptCache.has(idemKey))
-      return { ...this.receiptCache.get(idemKey), idempotentReplay: true };
+    if (idemKey && this.receiptCache.has(idemKey)) {
+      const cached = this.receiptCache.get(idemKey);
+      if (cached.epoch !== undefined && cached.epoch !== this.epoch)
+        throw invalid('WAL-ERR-GOV-118', 'GOV-04',
+          'idempotency:epoch-revoked');
+      return { ...cached, idempotentReplay: true };
+    }
     const evaluated = evaluateClaim(snap, {
       keyRegistry: this.#keyRegistry,
       contradictedDigests: this.#contradicted, seq: ctx.seq,

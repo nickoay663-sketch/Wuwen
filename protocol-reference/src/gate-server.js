@@ -8,6 +8,8 @@ const fs = require('node:fs');
 const readline = require('node:readline');
 const X = require('./extensions.js');
 const Anchor = require('./anchor.js');
+const crypto = require('node:crypto');
+const { StringDecoder } = require('node:string_decoder');
 const config = JSON.parse(process.env.WAL_GATE_CONFIG || '{}');
 if (!config.ledgerFile || !config.seqFile ||
     !Number.isSafeInteger(config.maxClaimWindow)) {
@@ -107,18 +109,20 @@ if (config.socketPath) {
   try { fs.unlinkSync(config.socketPath); } catch {}
   net.createServer(sock => {
     let buf = '';
+    const decoder = new StringDecoder('utf8');
     sock.on('data', async d => {
-      buf += d;
+      buf += decoder.write(d);
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         let out;
         try {
           const req = JSON.parse(line);
-          out = req.op === 'commit'
-            ? await gate.commit({ ...req.request, onAudit: audit })
-            : { ok: false, verdict: 'UNKNOWN',
-                code: 'WAL-ERR-EXP-106' };
+          if (req.op === 'commit') {
+            out = await gate.commit({ ...req.request, onAudit: audit });
+            if (out.ok) audit({ type: 'COMMIT_ACCEPTED', code: null });
+          } else out = { ok: false, verdict: 'UNKNOWN',
+              code: 'WAL-ERR-EXP-106' };
         } catch (e) {
           out = { ok: false, verdict: 'UNKNOWN',
             code: 'WAL-ERR-GEN-001' };
