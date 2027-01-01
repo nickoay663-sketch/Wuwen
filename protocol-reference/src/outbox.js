@@ -24,7 +24,7 @@ function consumeLocked(file, sendFn, key) {
   for (const e of entries) {
     let state = 'QUEUED';
     try {
-      if ((e.state === 'CONFIRMED' || e.state === 'SENT') &&
+      if (key && (e.state === 'CONFIRMED' || e.state === 'SENT') &&
           e.stateTag === stateTag(e, key)) {
         results.push({ upstreamId: e.upstreamId, state: e.state });
         continue;
