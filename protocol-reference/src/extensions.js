@@ -897,8 +897,16 @@ class ExpressionGate {
         W.verifySignedRecord('GovernanceAuthorizationRecord', auth,
           entry.rawPubHex, undefined, this.#keyRegistry);
       } catch (e) {
-        return { ok: false, verdict: e.verdict || 'INVALID',
-          code: e.code || 'WAL-ERR-FMT-005' };
+        const code = e.code || 'WAL-ERR-FMT-005';
+        const ad = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);
+        safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
+          actionDigest: ad, authorizationId: auth.authorizationId });
+        const receipt = { ok: false,
+          verdict: e.verdict || 'INVALID', code,
+          actionDigest: ad, authorizationId: auth.authorizationId };
+        if (this.signReceipt)
+          receipt.receiptSignature = this.signReceipt(receipt);
+        return receipt;
       }
     }
     const snap = basisClaim;
