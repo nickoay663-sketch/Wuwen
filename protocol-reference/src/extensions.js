@@ -962,13 +962,25 @@ class ExpressionGate {
           'idempotency:epoch-revoked');
       return { ...cached, idempotentReplay: true };
     }
-    const evaluated = evaluateClaim(snap, {
+    let evaluated;
+    try { evaluated = evaluateClaim(snap, {
       keyRegistry: this.#keyRegistry,
       contradictedDigests: this.#contradicted, seq: ctx.seq,
       maxClaimWindow: this.#maxClaimWindow,
       expectedDomain: auth && auth.governanceDomain,
       expectedAuthorizationId: auth && auth.authorizationId,
       expectedActionDigest: actionDigest });
+    } catch (e) {
+      const code = e.code || 'WAL-ERR-EXP-101';
+      safeAuditHook(onAudit, { type: 'COMMIT_REJECTED', code,
+        actionDigest, authorizationId: auth.authorizationId });
+      const receipt = { ok: false,
+        verdict: e.verdict || 'UNKNOWN', code,
+        actionDigest, authorizationId: auth.authorizationId };
+      if (this.signReceipt)
+        receipt.receiptSignature = this.signReceipt(receipt);
+      return receipt;
+    }
     let assumed = false;
     if (evaluated.correspondenceState === 'SUSPENDED' &&
         governorAssumption && this.governorKeyId) {
