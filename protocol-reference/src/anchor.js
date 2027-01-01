@@ -41,7 +41,10 @@ function anchorVerify(file) {
     code: 'WAL-ERR-ANC-001' };
   let expectSeq = 1;
   for (const line of lines) {
-    const e = JSON.parse(line);
+    let e;
+    try { e = JSON.parse(line); }
+    catch { return { ok: false, verdict: 'INVALID',
+      code: 'WAL-ERR-ANC-007' }; }
     if (e.seq !== expectSeq)
       return { ok: false, verdict: 'CONFLICT',
         code: 'WAL-ERR-ANC-005' };
