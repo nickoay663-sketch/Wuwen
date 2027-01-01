@@ -853,13 +853,14 @@ class ExpressionGate {
   // (caller code trusted) unless the gate runs as its own process.
   constructor({ keyRegistry, contradictedDigests, seqOf,
                 maxClaimWindow, ledger, executors, requireAuthSignature,
-                governorKeyId, revocationKeyId, signReceipt }) {
+                governorKeyId, revocationKeyId, signReceipt, revokedAuthorizations }) {
     this.requireAuthSignature = requireAuthSignature === true;
     this.governorKeyId = governorKeyId || null;
     this.revocationKeyId = revocationKeyId || null;
     this.signReceipt = typeof signReceipt === 'function'
       ? signReceipt : null;
     this.epoch = 1;
+    this.revokedAuthorizations = new Set(revokedAuthorizations || []);
     this.receiptCache = new Map();
     if (!Number.isSafeInteger(maxClaimWindow) || maxClaimWindow <= 0 ||
         typeof seqOf !== 'function' || !ledger ||
@@ -943,6 +944,9 @@ class ExpressionGate {
       W.verifySignedRecord('GovernanceAuthorizationRecord', auth,
         entry.rawPubHex, undefined, this.#keyRegistry);
       note.authVerified = true;
+      if (this.revokedAuthorizations.has(auth.authorizationId) ||
+          auth.revocationStatus !== 'ACTIVE')
+        return { verdict: 'FROZEN', code: 'WAL-ERR-GOV-122' };
     }
     const snap = basisClaim;
     const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);

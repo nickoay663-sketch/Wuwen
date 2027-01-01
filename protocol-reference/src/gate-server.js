@@ -59,6 +59,7 @@ const gate = new X.ExpressionGate({
   requireAuthSignature: true,
   governorKeyId: config.governorKeyId,
   revocationKeyId: config.revocationKeyId,
+  revokedAuthorizations: config.revokedAuthorizations || [],
   signReceipt: config.gatePrivateKeyFile ? (receipt => {
     const crypto = require('node:crypto');
     const key = crypto.createPrivateKey(
