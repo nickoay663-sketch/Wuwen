@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node run.js",
     "runtime": "node run.js",
-    "test": "node tests/runtime.test.js && node tests/ledger.test.js && node tests/commitment.test.js && node tests/gate.test.js && node tests/conformance.test.js && node tests/r1-sequencer.test.js && node tests/r2-crash.test.js && node tests/a3-partition-freeze-voucher.test.js && node tests/r3-comparator.test.js && node tests/regression-gemini-findings.test.js && node --test protocol-reference/tests/vectors.test.js protocol-reference/tests/vectors2.test.js protocol-reference/tests/remediation1.test.js protocol-reference/tests/remediation2.test.js protocol-reference/tests/reattack11-selfcheck.test.js protocol-reference/tests/recent-fixes.test.js protocol-reference/tests/reject-exit.test.js protocol-reference/tests/replay.test.js"
+    "test": "node tests/runtime.test.js && node tests/ledger.test.js && node tests/commitment.test.js && node tests/gate.test.js && node tests/conformance.test.js && node tests/r1-sequencer.test.js && node tests/r2-crash.test.js && node tests/a3-partition-freeze-voucher.test.js && node tests/r3-comparator.test.js && node tests/regression-gemini-findings.test.js && node --test protocol-reference/tests/vectors.test.js protocol-reference/tests/vectors2.test.js protocol-reference/tests/remediation1.test.js protocol-reference/tests/remediation2.test.js protocol-reference/tests/reattack11-selfcheck.test.js protocol-reference/tests/recent-fixes.test.js protocol-reference/tests/reject-exit.test.js protocol-reference/tests/replay.test.js protocol-reference/tests/two-process-lock.test.js"
   },
   "keywords": [
     "MoWen",
