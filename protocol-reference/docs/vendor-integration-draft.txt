@@ -63,6 +63,7 @@ source truthfulness: a signature proves who reported, not truth.
     audit crash mid-write and external re-attack still open)
 [ ] Cross-machine lock on two real machines, wired into gate path
 [ ] External dynamic re-attack on the freeze candidate, blind
-[ ] Protocol text, conformance set, error dictionary reconciled
+[x] Error dictionary reconciled 2027-01-02 (95 codes); protocol
+    text aligned; conformance set needs new-surface cases
 [ ] Version number, tag, commit and date recorded; text sealed
 Until every box is checked, the honest name is protocol v0.3 draft.
