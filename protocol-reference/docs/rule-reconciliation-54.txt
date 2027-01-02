@@ -1,0 +1,76 @@
+WAL 54-rule reconciliation against current baseline
+Date: 2027-01-02
+Rule source: WAL_RULE_INVENTORY_v1.0.md, wuwen-next 4578c42 (2026-10-12),
+  first added 2026-08-30; copy now in protocol-reference/docs/.
+Baseline reconciled: audit/wal-protocol-reference (protocol v0.3 draft +
+  reference implementation, local 145/145 builder tests).
+Status key: I = implemented and covered by named tests in the reference;
+  P = partially implemented / enforced by structure, gaps stated;
+  N = not implemented in the protocol reference (may exist in older
+  runtime branches; not claimed here).
+Counts: I=19  P=21  N=14  total=54
+Builder self-reconciliation only. Not independent validation, not
+certification evidence. SECURITY UNPROVEN / PROTOCOL NOT FINALIZED.
+
+WAL-R01-01  [P]  claimId+statementDigest registry; original text itself not stored
+WAL-R01-02  [P]  reconstructClaim creates new claim referencing old; no in-place substitution path
+WAL-R01-03  [I]  basisClaimDigest bound into signed receipt
+WAL-R01-04  [N]  no definition engine in protocol reference
+WAL-R01-05  [N]  no language-system engine in protocol reference
+WAL-R01-06  [N]  no language-system engine in protocol reference
+WAL-R01-07  [P]  unknown fields rejected; dangling claim SUSPENDED, cannot ground action
+WAL-R01-08  [N]  no language identification in protocol reference
+WAL-R01-09  [P]  OPINION/SELF_REPORTED cannot serve as action basis
+WAL-R01-10  [P]  statementDigest binding; restatement is a new claim
+WAL-R02-01  [N]  no search component in protocol reference
+WAL-R02-02  [P]  SELF_REPORTED vs CORROBORATED states distinct
+WAL-R02-03  [P]  evidence source + verifier signature; source truth is residual R7
+WAL-R02-04  [P]  correspondence evaluated separately from source existence
+WAL-R02-05  [I]  basis must be CORROBORATED or governor-assumed, else rejected
+WAL-R02-06  [N]  no definition requirement implemented
+WAL-R02-07  [P]  registered verifier signature required; verifier independence not proven
+WAL-R02-08  [I]  evidence signature explicitly verified (JS+Python)
+WAL-R02-09  [I]  evidence bound to claim/action/domain digests
+WAL-R02-10  [I]  no automatic promotion path; states change only by explicit evaluation
+WAL-R02-11  [I]  SELF_REPORTED never auto-promotes
+WAL-R02-12  [I]  CORROBORATED still requires authorization binding to act
+WAL-R02-13  [I]  unlinked evidence rejected by digest binding
+WAL-R02-14  [I]  UNKNOWN never becomes permission/success
+WAL-R02-15  [I]  UNKNOWN distinct from INVALID/rejection
+WAL-R03-01  [I]  dangling/SUSPENDED claim cannot ground protected action
+WAL-R03-02  [N]  no reasoning engine in protocol reference
+WAL-R03-03  [P]  receipt asserts only self-consistency/correspondence/trust source
+WAL-R03-04  [P]  VALID labeled SELF_CONSISTENT_ONLY at every return
+WAL-R03-05  [I]  UNKNOWN is a valid final verdict
+WAL-R03-06  [I]  UNKNOWN preserved through crash/recovery, no forced output
+WAL-R03-07  [I]  CORROBORATED/SELF_REPORTED/SUSPENDED/CONTRADICTED/EXPIRED distinct
+WAL-R03-08  [I]  correspondence state explicit on every claim evaluation
+WAL-R03-09  [P]  trustSource + residuals stated; full boundary exposure is documentation-level
+WAL-R04-01  [N]  reconstruction generation not implemented; only claim re-registration
+WAL-R04-02  [N]  reconstruction generation not implemented
+WAL-R04-03  [N]  reconstruction generation not implemented
+WAL-R04-04  [N]  reconstruction generation not implemented
+WAL-R04-05  [P]  SUSPENDED/UNKNOWN preserved rather than filled in
+WAL-R04-06  [P]  no evidence manufacture path; governor assumption labeled, not evidence
+WAL-R04-07  [P]  no knowledge manufacture path in reference
+WAL-R04-08  [N]  no generator in protocol reference
+WAL-R04-09  [N]  no generator in protocol reference
+WAL-R04-10  [P]  reconstructClaim requires reconstructsClaimId link; semantic stop not implemented
+WAL-R04-11  [P]  unresolvable claims remain SUSPENDED/UNKNOWN
+WAL-R04-12  [P]  governor assumption cannot release CONTRADICTED or dangling claims
+WAL-R00-01  [I]  UNKNOWN explicit, incl. crash SENDING -> WAL-ERR-OUT-004
+WAL-R00-02  [I]  evidence/correspondence caps what may be acted on
+WAL-R00-03  [P]  no certainty-creation path found; external re-attack pending
+WAL-R00-04  [P]  governor assumption is labeled responsibility, never evidence
+WAL-R00-05  [P]  no answer-completion path in reference
+WAL-R00-06  [I]  VALID = self-consistent only, never factual verification
+WAL-R00-07  [I]  structural VALID separated from correspondence layer
+WAL-R00-08  [N]  publication authority not implemented in protocol reference
+
+Reading: the action/authorization half (R02 promotion bans, R03 UNKNOWN
+discipline, R00 VALID semantics) is implemented and tested. The
+expression-semantics half (definition, language system, search,
+reconstruction generation, publication authority) is largely NOT in
+the protocol reference yet. Certification cannot honestly cover rules
+marked P or N. Next: implement or explicitly scope-out each N rule
+before protocol freeze.
