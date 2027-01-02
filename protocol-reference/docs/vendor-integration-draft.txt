@@ -1,0 +1,63 @@
+Wuwen Protocol — Vendor Integration Draft (pre-freeze)
+Status: PROTOCOL DRAFT / SECURITY UNPROVEN / PROTOCOL NOT FINALIZED
+Root: honesty as one-to-one correspondence. Architecture may grow;
+the gene does not change. Zero-trust, verifiable — including Wuwen
+itself. VALID means self-consistent under a stated trust anchor
+("对得上"), never "proven trustworthy" ("信得过").
+
+1. What a vendor embeds
+- Expression gate first: every claim an AI will rely on is
+  registered with speaker, kind, correspondent reference and
+  evidence source. Dangling claims (no correspondent) cannot ground
+  a protected action. Opinions are labeled, never promoted.
+- Action authorization second: a protected action cites its basis
+  claim digest, binds to a signed authorization whose scope and
+  actionDigest match, and consumes it exactly once.
+- Receipts: signed success and rejection receipts; rejection is a
+  first-class audited outcome, not silence.
+- Outbox for real channels: QUEUED -> SENDING (write-ahead intent
+  persisted before external send) -> SENT/CONFIRMED/FAILED.
+  Crash or timeout after send began = UNKNOWN, no automatic retry,
+  manual reconciliation. Confirmation must echo the same
+  idempotency id.
+- Lock service for multi-node: monotonic fencing tokens persisted
+  before grant, leases, guarded store remembers max token and seen
+  write ids across restart, HMAC channel authentication with
+  nonce+timestamp, replay rejected, fail closed when unreachable.
+
+2. Non-negotiable semantics
+- Task authorization is not action authorization.
+- UNKNOWN never becomes permission through retry, recovery or
+  repackaging.
+- Governor assumption: only SUSPENDED claims, one-time signed
+  record, receipt labeled GOVERNOR_ASSUMED — responsibility
+  assigned, truth not conferred. CONTRADICTED never released.
+- History is not rewritten by later information. Old versions are
+  sealed; fixes ship as new versions.
+
+3. Conformance
+- Canonical form WAL-CANON-1, SHA-256 domain-separated digests,
+  Ed25519 signatures, known-answer vectors in the test suite.
+- 54-rule inventory with reconciliation (implemented+tested 19,
+  partial 21, not implemented 14 at 2027-01-02). Certification may
+  cover only truly implemented rules.
+- Reproduce: from repo root, npm test. Local green proves tested
+  paths and reproducibility only, never security closure.
+
+4. Residuals a vendor must state, not hide
+R1 genesis identity/intent unprovable. R2 single-person governance,
+independence UNKNOWN. R3 crypto assumptions. R4 at least one
+historical copy/anchor outside the same administrator. R5 spec
+semantics vs formal rules may diverge. R6 same-process caller code
+trusted — formal form is an independent gate process. R7 evidence
+source truthfulness: a signature proves who reported, not truth.
+
+5. Freeze checklist (all required before calling it v1.0)
+[ ] Real-channel pilot confirmation recorded (done 2027-01-02,
+    human confirmation; harness-to-gate wiring still open)
+[ ] Gate audit-file crash / disk-full dynamic tests
+[ ] Cross-machine lock on two real machines, wired into gate path
+[ ] External dynamic re-attack on the freeze candidate, blind
+[ ] Protocol text, conformance set, error dictionary reconciled
+[ ] Version number, tag, commit and date recorded; text sealed
+Until every box is checked, the honest name is protocol v0.3 draft.
