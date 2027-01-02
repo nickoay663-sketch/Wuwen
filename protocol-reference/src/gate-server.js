@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const readline = require('node:readline');
 const X = require('./extensions.js');
 const Anchor = require('./anchor.js');
+const Lock = require('./lock-service.js');
 const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 const config = JSON.parse(process.env.WAL_GATE_CONFIG || '{}');
@@ -74,8 +75,44 @@ const gate = new X.ExpressionGate({
   }) : null,
 });
 let queue = Promise.resolve();
+let lockNonce = 0;
+function lockSigned(req) {
+  req.nonce = 'gate-' + process.pid + '-' + (++lockNonce);
+  req.ts = Date.now();
+  req.auth = Lock.signRequest(config.lock.secret, req);
+  return req;
+}
+// Optional cross-node lock (config.lock {port, clientId, secret}):
+// acquire per-authorization before commit, release after. Lock
+// unavailable or held elsewhere => UNKNOWN, fail closed, no commit.
+// Boundary: lock service may still be same-machine; wiring does not
+// close the cross-machine residual.
+async function commitWithLock(request) {
+  if (!config.lock) return gate.commit({ ...request, onAudit: audit });
+  const name = 'auth:' + ((request && request.auth &&
+    request.auth.authorizationId) || 'unknown');
+  let grant;
+  try {
+    grant = await Lock.rpc(config.lock.port, lockSigned({
+      op: 'acquire', name, clientId: config.lock.clientId,
+      leaseMs: config.lock.leaseMs || 10000 }));
+  } catch {
+    return { ok: false, verdict: 'UNKNOWN',
+      code: 'WAL-ERR-LOCK-002', stage: 'gate:lock-unreachable' };
+  }
+  if (!grant.ok)
+    return { ok: false, verdict: 'UNKNOWN',
+      code: 'WAL-ERR-LOCK-001', stage: 'gate:lock-held' };
+  try {
+    return await gate.commit({ ...request, onAudit: audit });
+  } finally {
+    try { await Lock.rpc(config.lock.port, lockSigned({
+      op: 'release', name, clientId: config.lock.clientId,
+      token: grant.token })); } catch {}
+  }
+}
 function commitSerial(request) {
-  const run = () => gate.commit({ ...request, onAudit: audit });
+  const run = () => commitWithLock(request);
   const p = queue.then(run, run);
   queue = p.then(() => {}, () => {});
   return p;
