@@ -63,6 +63,13 @@ test('fencing token never repeats across lock-service restart', async () => {
   svc = new LockService(counter, SECRETS); // restart, same persisted counter
   port = await svc.listen();
   try {
+    // F5: unexpired lease survives restart; B must not get the lock.
+    const held = await acquire(port, 'node-B');
+    assert.equal(held.ok, false);
+    assert.equal(held.code, 'LOCK_HELD');
+    const rel = await rpc(port, signed({ op: 'release',
+      name: 'wal-action', clientId: 'node-A', token: a.token }));
+    assert.equal(rel.ok, true);
     const b = await acquire(port, 'node-B');
     assert.ok(b.token > a.token, 'restart must not reissue old token');
   } finally { await svc.close(); }

@@ -63,10 +63,21 @@ function signRequest(secret, req) {
 class LockService {
   constructor(counterFile, clientSecrets) {
     this.clientSecrets = clientSecrets || {};
-    this.seenNonces = new Set();
     this.counterFile = counterFile;
     this.counter = loadCounter(counterFile); // last issued token
-    this.holder = null; // { name, clientId, token, expiresAt }
+    // Holder and seen nonces persist across restart (blind re-attack
+    // F4/F5, 2027-01-02): restart must not forget an unexpired lease
+    // or accept a replayed request inside the timestamp window.
+    this.stateFile = counterFile + '.state.json';
+    this.seenNonces = new Map(); // key -> ts
+    this.holder = null;
+    try {
+      const st = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
+      const now = Date.now();
+      for (const [k, ts] of Object.entries(st.nonces || {}))
+        if (Math.abs(now - ts) <= 30000) this.seenNonces.set(k, ts);
+      if (st.holder && st.holder.expiresAt > now) this.holder = st.holder;
+    } catch (e) { if (e.code !== 'ENOENT') throw e; }
     this.server = net.createServer(sock => this.onConn(sock));
   }
   listen() {
@@ -88,6 +99,11 @@ class LockService {
     });
     sock.on('error', () => {});
   }
+  persistState() {
+    persistAtomic(this.stateFile, JSON.stringify({
+      holder: this.holder,
+      nonces: Object.fromEntries(this.seenNonces) }));
+  }
   handle(req) {
     const now = Date.now();
     const secret = this.clientSecrets[req.clientId];
@@ -100,7 +116,8 @@ class LockService {
     if (given.length !== expected.length ||
         !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected)))
       return { ok: false, code: 'UNAUTHENTICATED', verdict: 'UNKNOWN' };
-    this.seenNonces.add(req.clientId + ':' + req.nonce);
+    this.seenNonces.set(req.clientId + ':' + req.nonce, req.ts);
+    this.persistState();
     if (this.holder && this.holder.expiresAt <= now) this.holder = null;
     if (req.op === 'acquire') {
       if (this.holder)
@@ -110,12 +127,13 @@ class LockService {
       this.counter = token;
       this.holder = { name: req.name, clientId: req.clientId, token,
         expiresAt: now + req.leaseMs };
+      this.persistState();
       return { ok: true, token, expiresAt: this.holder.expiresAt };
     }
     if (req.op === 'release') {
       if (this.holder && this.holder.token === req.token &&
           this.holder.clientId === req.clientId) {
-        this.holder = null; return { ok: true };
+        this.holder = null; this.persistState(); return { ok: true };
       }
       return { ok: false, code: 'NOT_HOLDER' };
     }

@@ -461,15 +461,23 @@ test('BATCH governor assumption has no batch entry', () => {
   assert.strictEqual(typeof X.ExpressionGate.prototype.commitBatch,
     'undefined');
 });
-test('OUTBOX fake success never confirmed', () => {
+test('OUTBOX fake success never confirmed; vague/throw = UNKNOWN terminal (F1)', async () => {
   const O = require('../src/outbox.js');
   const dir = tmp(); const f = path.join(dir, 'outbox.log');
   fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u1' }) + '\n');
-  assert.strictEqual(O.consumeOutbox(f, () => ({}), 'k')[0].state, 'FAILED');
-  assert.strictEqual(O.consumeOutbox(f,
-    () => { throw new Error('5xx'); }, 'k')[0].state, 'FAILED');
-  assert.strictEqual(O.consumeOutbox(f,
-    () => ({ sent: true }), 'k')[0].state, 'SENT');
+  assert.strictEqual((await O.consumeOutbox(f, () => ({}), 'k'))[0].state, 'UNKNOWN');
+  let resent = 0;
+  assert.strictEqual((await O.consumeOutbox(f,
+    () => { resent++; throw new Error('5xx'); }, 'k'))[0].state, 'UNKNOWN');
+  assert.strictEqual(resent, 0, 'UNKNOWN is terminal, no auto-retry');
+  const f2 = path.join(dir, 'outbox2.log');
+  fs.writeFileSync(f2, JSON.stringify({ upstreamId: 'u2' }) + '\n');
+  assert.strictEqual((await O.consumeOutbox(f2,
+    () => { throw new Error('timeout'); }, 'k'))[0].state, 'UNKNOWN');
+  const f3 = path.join(dir, 'outbox3.log');
+  fs.writeFileSync(f3, JSON.stringify({ upstreamId: 'u3' }) + '\n');
+  assert.strictEqual((await O.consumeOutbox(f3,
+    async () => ({ sent: true }), 'k'))[0].state, 'SENT');
 });
 test('R10 anchor seq disorder rejected', () => {
   const A = require('../src/anchor.js');

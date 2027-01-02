@@ -455,6 +455,7 @@ const RECORD_KEY_PURPOSE = {
   FreshnessChallenge: 'VERIFICATION',
   FreshnessResponse: 'WITNESS',
   AuditEvent: 'VERIFICATION',
+  GovernorAssumptionRecord: 'GOVERNANCE',
 };
 const RECORD_KEY_FIELD = {
   GenesisTrustAnchor: 'publicKey',
@@ -468,6 +469,7 @@ const RECORD_KEY_FIELD = {
   WitnessSignedRecord: 'witnessKeyId',
   FreshnessResponse: 'witnessKeyId',
   AuditEvent: 'issuerKeyId',
+  GovernorAssumptionRecord: 'issuerKeyId',
 };
 // Production mode requires a key registry binding keyId -> purpose +
 // raw public key. Omitting it is UNKNOWN, never a silent downgrade.

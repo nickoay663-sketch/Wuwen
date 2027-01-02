@@ -39,7 +39,8 @@ function safeAuditHook(onAudit, ev) {
   try {
     const r = onAudit && onAudit(ev);
     if (r && typeof r.catch === 'function') r.catch(() => {});
-  } catch { /* audit hook cannot veto or crash the caller */ }
+    return true;
+  } catch { return false; }
 }
 function appendDurable(file, line) {
   const fd = fs.openSync(file, 'a');
@@ -914,10 +915,12 @@ class ExpressionGate {
       if (pick(k)) fields[k] = pick(k);
     // the action may already have had effects: never call that a rejection
     if (note.executionStarted) fields.executionStarted = true;
-    safeAuditHook(onAudit, { type: note.executionStarted
+    const audited = safeAuditHook(onAudit, { type: note.executionStarted
       ? 'COMMIT_FAILED' : 'COMMIT_REJECTED', ...fields });
     const receipt = { ok: false,
       verdict: pick('verdict') || 'UNKNOWN', ...fields };
+    if (!audited) { receipt.auditFailed = true;
+      receipt.receiptUnsigned = true; return receipt; }
     if (this.signReceipt) {
       try { receipt.receiptSignature = this.signReceipt(receipt); }
       catch { receipt.receiptUnsigned = true; }
@@ -951,6 +954,9 @@ class ExpressionGate {
       if (this.revokedAuthorizations.has(auth.authorizationId) ||
           auth.revocationStatus !== 'ACTIVE')
         return { verdict: 'FROZEN', code: 'WAL-ERR-GOV-122' };
+      if (auth.governanceEpoch !== undefined &&
+          auth.governanceEpoch !== this.epoch)
+        return { verdict: 'FROZEN', code: 'WAL-ERR-GOV-118' };
     }
     const snap = basisClaim;
     const actionDigest = W.digestRecord('WAL-ACTION-DESCRIPTOR', action);

@@ -17,7 +17,7 @@ const X=require(${JSON.stringify(path.join(SRC, 'extensions.js'))});
 const O=require(${JSON.stringify(path.join(SRC, 'outbox.js'))});
 while(!fs.existsSync(go)){}
 let out;
-try{
+(async()=>{ try{
  if(mode==='ledger'){
    const ledger=new X.ConsumptionLedger(path.join(dir,'consume.log'));
    const auth={authorizationId:'auth-race-1',subjectId:'s-1',governanceDomain:'d-1',purpose:'EXECUTION',governanceEpoch:1,validFrom:1,validUntil:99,authorityScope:['EXECUTE'],revocationStatus:'ACTIVE'};
@@ -25,11 +25,11 @@ try{
    const r=X.commitProtectedAction({auth,ctx,ledger,execute:()=>{fs.appendFileSync(path.join(dir,'sends.log'),process.pid+'\\n');return 'done';}});
    out={ok:r.ok,code:r.code||null};
  } else {
-   const r=O.consumeOutbox(path.join(dir,'outbox.ndjson'),()=>{fs.appendFileSync(path.join(dir,'sends.log'),process.pid+'\\n');return{sent:true,confirmed:true};},'test-key');
+   const r=await O.consumeOutbox(path.join(dir,'outbox.ndjson'),()=>{fs.appendFileSync(path.join(dir,'sends.log'),process.pid+'\\n');return{sent:true,confirmed:true};},'test-key');
    out={results:r};
  }
 }catch(e){out={error:e.code||e.message};}
-console.log(JSON.stringify(out));
+console.log(JSON.stringify(out)); })();
 `;
 
 function race(mode, setup) {
@@ -73,14 +73,14 @@ test('two processes racing one outbox message: exactly one send', async () => {
   }
 });
 
-test('residual lock blocks sending as UNKNOWN, never bypasses', () => {
+test('residual lock blocks sending as UNKNOWN, never bypasses', async () => {
   const O = require(path.join(SRC, 'outbox.js'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wal-stale-'));
   const f = path.join(dir, 'outbox.ndjson');
   fs.writeFileSync(f, JSON.stringify({ upstreamId: 'm-1', state: 'QUEUED' }) + '\n');
   fs.writeFileSync(f + '.lock', 'stale');
   let sent = 0;
-  const r = O.consumeOutbox(f, () => { sent++; return { sent: true }; }, 'k');
+  const r = await O.consumeOutbox(f, () => { sent++; return { sent: true }; }, 'k');
   assert.strictEqual(sent, 0);
   assert.ok(JSON.stringify(r).includes('UNKNOWN'));
 });

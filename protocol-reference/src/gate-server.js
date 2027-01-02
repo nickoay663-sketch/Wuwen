@@ -54,10 +54,12 @@ const gate = new X.ExpressionGate({
       if (!config.outboxFile) throw new Error('no outbox');
       const upstreamId = 'out-' + token.authorizationId + '-' +
         token.epoch;
-      fs.appendFileSync(config.outboxFile, JSON.stringify({
+      const ofd = fs.openSync(config.outboxFile, 'a');
+      try { fs.writeSync(ofd, JSON.stringify({
         to: params.to, bodyDigest: params.bodyDigest,
         epoch: token.epoch, upstreamId,
         authorizationId: token.authorizationId }) + '\n');
+        fs.fsyncSync(ofd); } finally { fs.closeSync(ofd); }
       return { sent: false, queued: true, to: params.to,
         upstreamId };
     },
@@ -97,12 +99,10 @@ async function commitWithLock(request) {
       op: 'acquire', name, clientId: config.lock.clientId,
       leaseMs: config.lock.leaseMs || 10000 }));
   } catch {
-    return { ok: false, verdict: 'UNKNOWN',
-      code: 'WAL-ERR-LOCK-002', stage: 'gate:lock-unreachable' };
+    return gate.rejectUnprocessed('WAL-ERR-LOCK-002', audit);
   }
   if (!grant.ok)
-    return { ok: false, verdict: 'UNKNOWN',
-      code: 'WAL-ERR-LOCK-001', stage: 'gate:lock-held' };
+    return gate.rejectUnprocessed('WAL-ERR-LOCK-001', audit);
   try {
     return await gate.commit({ ...request, onAudit: audit });
   } finally {

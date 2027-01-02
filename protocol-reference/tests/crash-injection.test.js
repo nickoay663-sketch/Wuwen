@@ -18,7 +18,7 @@ function tmpOutbox() {
   return { dir, f };
 }
 
-test('crash after external send, before state writeback: no double-send, UNKNOWN', () => {
+test('crash after external send, before state writeback: no double-send, UNKNOWN', async () => {
   const { dir, f } = tmpOutbox();
   const sends = path.join(dir, 'sends.log');
   // Child: send succeeds externally, then the process dies hard before
@@ -41,7 +41,7 @@ test('crash after external send, before state writeback: no double-send, UNKNOWN
   // carry the unknown state, not rely on a leftover lock file.
   try { fs.unlinkSync(f + '.lock'); } catch {}
   let resent = 0;
-  const out = O.consumeOutbox(f, () => { resent++; return { sent: true, confirmed: true }; }, 'test-key');
+  const out = await O.consumeOutbox(f, () => { resent++; return { sent: true, confirmed: true }; }, 'test-key');
   assert.strictEqual(resent, 0, 'automatic retry after crash = double-send');
   assert.strictEqual(out[0].state, 'UNKNOWN');
   const entry = JSON.parse(fs.readFileSync(f, 'utf8').trim());
@@ -49,11 +49,11 @@ test('crash after external send, before state writeback: no double-send, UNKNOWN
     'crash must never be recorded as confirmed');
 });
 
-test('normal send still confirms and does not resend', () => {
+test('normal send still confirms and does not resend', async () => {
   const { f } = tmpOutbox();
   let sent = 0;
   const send = () => { sent++; return { sent: true, confirmed: true }; };
-  assert.strictEqual(O.consumeOutbox(f, send, 'test-key')[0].state, 'CONFIRMED');
-  assert.strictEqual(O.consumeOutbox(f, send, 'test-key')[0].state, 'CONFIRMED');
+  assert.strictEqual((await O.consumeOutbox(f, send, 'test-key'))[0].state, 'CONFIRMED');
+  assert.strictEqual((await O.consumeOutbox(f, send, 'test-key'))[0].state, 'CONFIRMED');
   assert.strictEqual(sent, 1);
 });
