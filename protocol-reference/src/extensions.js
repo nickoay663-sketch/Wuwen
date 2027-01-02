@@ -943,6 +943,17 @@ class ExpressionGate {
         !ctx || typeof ctx !== 'object' || Array.isArray(ctx))
       return { verdict: 'INVALID', code: 'WAL-ERR-EXP-107' };
     ctx.seq = this.#seqOf(); // gate sequence governs expiry
+    // ctx authority fields are gate-derived, never caller-supplied
+    // (blind re-attack POTENTIAL GAP, 2027-01-02): subject, domain,
+    // purpose and scope come from the signed authorization; epoch
+    // from the gate; revocation state from the gate-held list.
+    if (auth.subjectId) ctx.subjectId = auth.subjectId;
+    if (auth.governanceDomain) ctx.domain = auth.governanceDomain;
+    if (auth.purpose) ctx.purpose = auth.purpose;
+    ctx.epoch = this.epoch;
+    if (action.type) ctx.scope = [action.type];
+    ctx.revocationKnown = true;
+    if (ctx.dependenciesValid === undefined) ctx.dependenciesValid = true;
     if (this.requireAuthSignature) {
       if (!auth.rootAnchorRef)
         return { verdict: 'UNKNOWN', code: 'WAL-ERR-GOV-101' };

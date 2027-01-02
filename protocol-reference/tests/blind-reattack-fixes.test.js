@@ -120,3 +120,53 @@ test('F7 revokeEpoch: prior-epoch authorization no longer passes', async () => {
   assert.equal(out.ok, false);
   assert.equal(out.code, 'WAL-ERR-GOV-118');
 });
+
+test('GAP ctx authority fields gate-derived, caller forgery ignored', async () => {
+  const gov = kp(), ver = kp(), d = 'a'.repeat(64);
+  const registry = {
+    [gov.id]: { rawPubHex: gov.raw, purpose: 'GOVERNANCE' },
+    [ver.id]: { rawPubHex: ver.raw, purpose: 'VERIFICATION' } };
+  const gate = new X.ExpressionGate({ seqOf: () => 5,
+    maxClaimWindow: 100,
+    ledger: new X.ConsumptionLedger(path.join(tmp(), 'l')),
+    keyRegistry: registry, requireAuthSignature: true,
+    executors: { RECORD: () => 'ok' } });
+  const action = { type: 'RECORD', params: {} };
+  const auth = { authorizationId: 'a1', issuerId: 'gov',
+    subjectId: 's-1', rootAnchorRef: d, governanceDomain: 'd-1',
+    purpose: 'EXECUTION', governanceEpoch: 1, validFrom: 1,
+    validUntil: 9, authorityScope: ['RECORD'], constraints: [],
+    policyDigest: d, dependencyDigest: d, authorizationEvidence: [d],
+    revocationStatus: 'ACTIVE', issuerKeyId: gov.id,
+    actionDigest: W.digestRecord('WAL-ACTION-DESCRIPTOR', action) };
+  auth.signature = W.signRecord('WAL-GOV-AUTHORIZATION', auth,
+    gov.privateKey);
+  const claim = { claimId: 'c1', speakerId: 'ai', statementDigest: d,
+    claimKind: 'FACT', correspondentRef: 'r', validUntil: 50,
+    governanceDomain: 'd-1' };
+  const ev = { authorizationId: 'a1', actionDigest: auth.actionDigest,
+    verifierKeyId: ver.id };
+  claim.evidence = { ...ev, signature: W.signRecord(
+    'WAL-EXPRESSION-EVIDENCE', { ...claim, ...ev }, ver.privateKey) };
+  // Caller forges every ctx authority field; gate must derive its own
+  // from the signed authorization and still commit exactly once.
+  const out = await gate.commit({ auth, action, basisClaim: claim,
+    ctx: { subjectId: 'mallory', actionId: 'x', scope: ['SEND_MESSAGE'],
+      purpose: 'HACK', domain: 'evil', epoch: 99,
+      revocationKnown: false, dependenciesValid: true } });
+  assert.equal(out.ok, true, JSON.stringify(out));
+});
+
+test('GAP lock counter deleted while state remains: refuse to start', async () => {
+  const counter = path.join(tmp(), 'counter');
+  const svc = new LockService(counter, { 'node-A': 'sa' });
+  const port = await svc.listen();
+  const req = { op: 'acquire', name: 'x', clientId: 'node-A',
+    leaseMs: 5000, nonce: 'n1', ts: Date.now() };
+  req.auth = signRequest('sa', req);
+  assert.equal((await rpc(port, req)).ok, true);
+  await svc.close();
+  fs.unlinkSync(counter);
+  assert.throws(() => new LockService(counter, { 'node-A': 'sa' }),
+    /refusing to start/);
+});

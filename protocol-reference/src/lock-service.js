@@ -64,6 +64,14 @@ class LockService {
   constructor(counterFile, clientSecrets) {
     this.clientSecrets = clientSecrets || {};
     this.counterFile = counterFile;
+    // Counter deleted while state remains => refuse to start rather
+    // than reissue fencing tokens from 0 (POTENTIAL GAP, 2027-01-02).
+    // Both files deleted by the same administrator is residual R4.
+    if (!fs.existsSync(counterFile) &&
+        fs.existsSync(counterFile + '.state.json'))
+      throw Object.assign(new Error(
+        'lock counter missing but state present: refusing to start'),
+        { code: 'WAL-ERR-LOCK-COUNTER-MISSING', verdict: 'UNKNOWN' });
     this.counter = loadCounter(counterFile); // last issued token
     // Holder and seen nonces persist across restart (blind re-attack
     // F4/F5, 2027-01-02): restart must not forget an unexpired lease

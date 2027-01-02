@@ -97,7 +97,7 @@ const CASES = [
   ['WAL-ERR-EXP-103', { claim: c => { c.evidence.signature = '00'; } }],
   ['WAL-ERR-EXP-105', { action: { type: 'EXECUTE', params: {} } }],
   ['WAL-ERR-FMT-002', { req: r => { r.ctx = {}; } }],
-  ['WAL-ERR-GEN-001', { req: r => { r.ctx.scope = 1; } }],
+  ['WAL-ERR-GEN-001', { req: r => { r.self = r; } }], // circular: snapshot throws; ctx.scope is gate-derived now
 ];
 CASES.forEach(([code, o], i) => test(`EXIT ${i} ${code}`, async () => {
   await expectOne(gate(), build(o), code);
