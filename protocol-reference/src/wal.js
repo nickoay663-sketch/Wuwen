@@ -600,6 +600,11 @@ function validateCurrentAuthorization(auth, ctx) {
     throw invalid('WAL-ERR-GOV-116', 'GOV-16', 'authorization');
   if (ctx.dependenciesValid !== true)
     throw unknown('WAL-ERR-GOV-115', 'GOV-15', 'authorization');
+  // Action binding (DeepSeek blind review, 2027-01-02): when the
+  // authorization carries an actionDigest, the action being executed
+  // must present the same digest. No digest presented = no binding.
+  if (auth.actionDigest && ctx.actionDigest !== auth.actionDigest)
+    throw invalid('WAL-ERR-GOV-120', 'GOV-16', 'authorization:actionDigest');
   return { verdict: 'VALID', meaning: 'SELF_CONSISTENT_ONLY', trustSource: 'CALLER_SUPPLIED' };
 }
 function validateWitnessAdvance(prev, next, ctx) {

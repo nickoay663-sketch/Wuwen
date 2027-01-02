@@ -52,7 +52,7 @@ test('crash after external send, before state writeback: no double-send, UNKNOWN
 test('normal send still confirms and does not resend', async () => {
   const { f } = tmpOutbox();
   let sent = 0;
-  const send = () => { sent++; return { sent: true, confirmed: true }; };
+  const send = e => { sent++; return { sent: true, confirmed: true, upstreamId: e.upstreamId }; };
   assert.strictEqual((await O.consumeOutbox(f, send, 'test-key'))[0].state, 'CONFIRMED');
   assert.strictEqual((await O.consumeOutbox(f, send, 'test-key'))[0].state, 'CONFIRMED');
   assert.strictEqual(sent, 1);

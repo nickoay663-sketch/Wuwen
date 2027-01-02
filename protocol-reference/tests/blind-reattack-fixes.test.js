@@ -22,7 +22,7 @@ test('F1b async transport awaited once, not resent every consume', async () => {
   const f = path.join(tmp(), 'o.log');
   fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u1' }) + '\n');
   let sent = 0;
-  const send = async () => { sent++; return { confirmed: true }; };
+  const send = async e => { sent++; return { confirmed: true, upstreamId: e.upstreamId }; };
   assert.equal((await O.consumeOutbox(f, send, 'k'))[0].state, 'CONFIRMED');
   assert.equal((await O.consumeOutbox(f, send, 'k'))[0].state, 'CONFIRMED');
   assert.equal(sent, 1);
@@ -31,9 +31,9 @@ test('F1b async transport awaited once, not resent every consume', async () => {
 test('F3 entry appended during consume is merged, not lost', async () => {
   const f = path.join(tmp(), 'o.log');
   fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u1' }) + '\n');
-  await O.consumeOutbox(f, () => {
+  await O.consumeOutbox(f, e => {
     fs.appendFileSync(f, JSON.stringify({ upstreamId: 'u2' }) + '\n');
-    return { confirmed: true };
+    return { confirmed: true, upstreamId: e.upstreamId };
   }, 'k');
   const ids = fs.readFileSync(f, 'utf8').trim().split('\n')
     .map(l => JSON.parse(l).upstreamId);
@@ -169,4 +169,52 @@ test('GAP lock counter deleted while state remains: refuse to start', async () =
   fs.unlinkSync(counter);
   assert.throws(() => new LockService(counter, { 'node-A': 'sa' }),
     /refusing to start/);
+});
+
+test('DS-Inv1 commitProtectedAction rejects actionDigest mismatch', () => {
+  const auth = { authorizationId: 'a1', subjectId: 's',
+    governanceDomain: 'd', purpose: 'EXECUTION', governanceEpoch: 1,
+    revocationStatus: 'ACTIVE', validFrom: 1, validUntil: 99,
+    authorityScope: ['RECORD'], actionDigest: '0'.repeat(64) };
+  const ctx = { subjectId: 's', domain: 'd', purpose: 'EXECUTION',
+    epoch: 1, seq: 5, revocationKnown: true, dependenciesValid: true,
+    scope: ['RECORD'], actionId: 'act1',
+    basisClaimDigest: '1'.repeat(64), actionDigest: '2'.repeat(64) };
+  const ledger = new X.ConsumptionLedger(
+    path.join(tmp(), 'l'));
+  let ran = false;
+  const r = X.commitProtectedAction({ auth, ctx, ledger,
+    execute: () => { ran = true; return { ran: true }; } });
+  assert.equal(r.ok, false);
+  assert.equal(ran, false);
+});
+
+test('DS-Inv6 async audit rejection: unsigned + auditFailed', async () => {
+  const gov = kp(), ver = kp();
+  const registry = {
+    [gov.id]: { rawPubHex: gov.raw, purpose: 'GOVERNANCE' },
+    [ver.id]: { rawPubHex: ver.raw, purpose: 'VERIFICATION' } };
+  const gate = new X.ExpressionGate({ seqOf: () => 5,
+    maxClaimWindow: 100,
+    ledger: new X.ConsumptionLedger(path.join(tmp(), 'l')),
+    keyRegistry: registry, requireAuthSignature: true,
+    signReceipt: () => 'SIG', executors: { RECORD: () => 'ok' } });
+  const out = await gate.commit({ auth: {}, action: {}, ctx: {},
+    onAudit: async () => { throw new Error('audit down'); } });
+  assert.equal(out.ok, false);
+  assert.equal(out.auditFailed, true);
+  assert.equal(out.receiptSignature, undefined);
+});
+
+test('DS-Inv7 confirmation without matching echo is UNKNOWN', async () => {
+  const f = path.join(tmp(), 'o.log');
+  fs.writeFileSync(f, JSON.stringify({ upstreamId: 'u1' }) + '\n');
+  const r = await O.consumeOutbox(f,
+    async () => ({ confirmed: true }), 'k');
+  assert.equal(r[0].state, 'UNKNOWN');
+});
+
+test('DS-Inv4 ConsumptionLedger(null) refused without explicit inMemory', () => {
+  assert.throws(() => new X.ConsumptionLedger(null));
+  assert.ok(new X.ConsumptionLedger(null, { inMemory: true }));
 });

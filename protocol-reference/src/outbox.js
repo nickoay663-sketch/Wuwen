@@ -82,7 +82,8 @@ async function consumeLocked(file, sendFn, key) {
     let state;
     try {
       const r = await sendFn(e);
-      state = r && r.confirmed === true ? 'CONFIRMED'
+      state = r && r.confirmed === true &&
+          r.upstreamId === e.upstreamId ? 'CONFIRMED'
         : r && r.sent === true ? 'SENT'
         : r && r.rejected === true ? 'FAILED'
         : 'UNKNOWN';

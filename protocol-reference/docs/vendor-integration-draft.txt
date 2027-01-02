@@ -32,6 +32,10 @@ itself. VALID means self-consistent under a stated trust anchor
 - Governor assumption: only SUSPENDED claims, one-time signed
   record, receipt labeled GOVERNOR_ASSUMED — responsibility
   assigned, truth not conferred. CONTRADICTED never released.
+  This is the single designed exception to "dangling cannot ground
+  action": the governor's signature, not the claim, grounds it, and
+  the receipt says so. It is never silent and never upgrades the
+  claim itself.
 - History is not rewritten by later information. Old versions are
   sealed; fixes ship as new versions.
 

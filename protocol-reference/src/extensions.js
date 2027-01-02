@@ -455,7 +455,10 @@ module.exports = {
 // ---- remediation additions (external attack round 1) ----
 // C1: persistent one-time authorization consumption ledger
 class ConsumptionLedger {
-  constructor(file) {
+  constructor(file, opts = {}) {
+    if (!file && opts.inMemory !== true)
+      throw unknown('WAL-ERR-GOV-117', 'GOV-17',
+        'ledger:file-required-or-explicit-inMemory');
     this.file = file; this.consumed = new Set();
     if (file && fs.existsSync(file))
       for (const l of readLinesChecked(file, 'WAL-ERR-GOV-117', 'GOV-17'))
@@ -915,17 +918,26 @@ class ExpressionGate {
       if (pick(k)) fields[k] = pick(k);
     // the action may already have had effects: never call that a rejection
     if (note.executionStarted) fields.executionStarted = true;
-    const audited = safeAuditHook(onAudit, { type: note.executionStarted
-      ? 'COMMIT_FAILED' : 'COMMIT_REJECTED', ...fields });
     const receipt = { ok: false,
       verdict: pick('verdict') || 'UNKNOWN', ...fields };
-    if (!audited) { receipt.auditFailed = true;
-      receipt.receiptUnsigned = true; return receipt; }
-    if (this.signReceipt) {
-      try { receipt.receiptSignature = this.signReceipt(receipt); }
-      catch { receipt.receiptUnsigned = true; }
-    }
-    return receipt;
+    const finish = audited => {
+      if (!audited) { receipt.auditFailed = true;
+        receipt.receiptUnsigned = true; return receipt; }
+      if (this.signReceipt) {
+        try { receipt.receiptSignature = this.signReceipt(receipt); }
+        catch { receipt.receiptUnsigned = true; }
+      }
+      return receipt;
+    };
+    // Async audit hooks: a rejected audit promise is an audit
+    // failure, never a signed receipt (DeepSeek review, 2027-01-02).
+    let auditResult;
+    try { auditResult = onAudit && onAudit({ type: note.executionStarted
+      ? 'COMMIT_FAILED' : 'COMMIT_REJECTED', ...fields }); }
+    catch { return finish(false); }
+    if (auditResult && typeof auditResult.then === 'function')
+      return auditResult.then(() => finish(true), () => finish(false));
+    return finish(true);
   }
   #commit(request, note, onAudit) {
     // whole-request snapshot: serialize then parse, use only the copy

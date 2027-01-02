@@ -25,7 +25,7 @@ let out;
    const r=X.commitProtectedAction({auth,ctx,ledger,execute:()=>{fs.appendFileSync(path.join(dir,'sends.log'),process.pid+'\\n');return 'done';}});
    out={ok:r.ok,code:r.code||null};
  } else {
-   const r=await O.consumeOutbox(path.join(dir,'outbox.ndjson'),()=>{fs.appendFileSync(path.join(dir,'sends.log'),process.pid+'\\n');return{sent:true,confirmed:true};},'test-key');
+   const r=await O.consumeOutbox(path.join(dir,'outbox.ndjson'),()=>{fs.appendFileSync(path.join(dir,'sends.log'),process.pid+'\\n');return{sent:true,confirmed:true,upstreamId:'m-1'};},'test-key');
    out={results:r};
  }
 }catch(e){out={error:e.code||e.message};}
