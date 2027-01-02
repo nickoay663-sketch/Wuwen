@@ -9,6 +9,7 @@ const readline = require('node:readline');
 const X = require('./extensions.js');
 const Anchor = require('./anchor.js');
 const Lock = require('./lock-service.js');
+const LedgerSvc = require('./ledger-service.js');
 const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 const config = JSON.parse(process.env.WAL_GATE_CONFIG || '{}');
@@ -89,8 +90,29 @@ function lockSigned(req) {
 // unavailable or held elsewhere => UNKNOWN, fail closed, no commit.
 // Boundary: lock service may still be same-machine; wiring does not
 // close the cross-machine residual.
+async function commitWithLedger(request) {
+  // Shared consumption authority (F6): when configured, the
+  // authorization is consumed in the one shared ledger service
+  // before local commit. Already consumed there => reject, even if
+  // this gate's local ledger never saw it. Unreachable => UNKNOWN.
+  if (config.ledgerService) {
+    const name = (request && request.auth &&
+      request.auth.authorizationId) || '';
+    const req = { op: 'consume', name,
+      clientId: config.ledgerService.clientId,
+      nonce: 'gate-' + process.pid + '-' + (++lockNonce),
+      ts: Date.now() };
+    req.auth = LedgerSvc.signRequest(config.ledgerService.secret, req);
+    let r;
+    try { r = await LedgerSvc.rpc(config.ledgerService.port, req); }
+    catch { return gate.rejectUnprocessed('WAL-ERR-LOCK-002', audit); }
+    if (!r.ok) return gate.rejectUnprocessed(
+      r.code || 'WAL-ERR-GOV-117', audit);
+  }
+  return gate.commit({ ...request, onAudit: audit });
+}
 async function commitWithLock(request) {
-  if (!config.lock) return gate.commit({ ...request, onAudit: audit });
+  if (!config.lock) return commitWithLedger(request);
   const name = 'auth:' + ((request && request.auth &&
     request.auth.authorizationId) || 'unknown');
   let grant;
@@ -104,7 +126,7 @@ async function commitWithLock(request) {
   if (!grant.ok)
     return gate.rejectUnprocessed('WAL-ERR-LOCK-001', audit);
   try {
-    return await gate.commit({ ...request, onAudit: audit });
+    return await commitWithLedger(request);
   } finally {
     try { await Lock.rpc(config.lock.port, lockSigned({
       op: 'release', name, clientId: config.lock.clientId,
