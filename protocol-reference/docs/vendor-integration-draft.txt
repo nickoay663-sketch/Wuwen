@@ -55,7 +55,8 @@ source truthfulness: a signature proves who reported, not truth.
 5. Freeze checklist (all required before calling it v1.0)
 [ ] Real-channel pilot confirmation recorded (done 2027-01-02,
     human confirmation; harness-to-gate wiring still open)
-[ ] Gate audit-file crash / disk-full dynamic tests
+[x] Gate audit disk-full dynamic tests (2027-01-02, /dev/full;
+    audit crash mid-write and external re-attack still open)
 [ ] Cross-machine lock on two real machines, wired into gate path
 [ ] External dynamic re-attack on the freeze candidate, blind
 [ ] Protocol text, conformance set, error dictionary reconciled

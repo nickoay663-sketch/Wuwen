@@ -26,9 +26,12 @@ function seqOf() {
   return seq;
 }
 const auditFile = config.auditFile;
-let auditSeq = 0;
+let auditSeq = 0, auditFailures = 0;
 function audit(ev) {
   auditSeq += 1;
+  try { auditInner(ev); } catch (e) { auditFailures += 1; throw e; }
+}
+function auditInner(ev) {
   if (auditFile) { const fd4 = fs.openSync(auditFile, 'a');
     fs.writeSync(fd4,
       JSON.stringify({ ...ev, atSeq: lastSeq, auditSeq }) + '\n');
@@ -79,7 +82,7 @@ function commitSerial(request) {
 }
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async line => {
-  let out, entered = false;
+  let out, entered = false; const failuresBefore = auditFailures;
   try {
     const req = JSON.parse(line);
     if (req.op === 'commit') {
@@ -95,6 +98,7 @@ rl.on('line', async line => {
         code: (e && e.code) || 'WAL-ERR-GEN-001', stage: 'gate:fallback' }
       : gate.rejectUnprocessed('WAL-ERR-GEN-001', audit);
   }
+  if (auditFailures > failuresBefore && out && typeof out === 'object') { out.auditFailed = true; out.receiptUnsigned = true; delete out.receiptSignature; }
   process.stdout.write(JSON.stringify(out) + '\n');
 });
 
@@ -130,7 +134,7 @@ if (config.socketPath) {
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        let out, entered = false;
+        let out, entered = false; const failuresBefore = auditFailures;
         try {
           const req = JSON.parse(line);
           if (req.op === 'commit') {
@@ -144,6 +148,7 @@ if (config.socketPath) {
               stage: 'gate:fallback' }
             : gate.rejectUnprocessed('WAL-ERR-GEN-001', audit);
         }
+        if (auditFailures > failuresBefore && out && typeof out === 'object') { out.auditFailed = true; out.receiptUnsigned = true; delete out.receiptSignature; }
         sock.write(JSON.stringify(out) + '\n');
       }
     });

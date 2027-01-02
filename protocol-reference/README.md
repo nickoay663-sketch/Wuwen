@@ -17,7 +17,7 @@ authorization + one-time consumption + execution, signed success and
 rejection receipts, append-only audit log, hash-chained anchor,
 outbox state machine with mandatory key, JS + Python implementations.
 
-Local tests: 159/159 builder-local (2027-01-02), including a
+Local tests: 162/162 builder-local (2027-01-02), including a
 two-process lock race test (same machine, shared disk; does not close
 the cross-machine lock residual). Local tests and CI green prove
 reproducibility and tested paths only, never security closure.
